@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ke.or.odm.primaries2027",
+      "sha256_cert_fingerprints": [
+        "F5:69:69:73:AE:56:6A:FA:12:8F:2E:40:A0:29:CE:7E:CD:C3:E3:F0:B0:C9:34:8E:55:44:61:49:7A:62:1C:4E"
+      ]
+    }
+  }
+]

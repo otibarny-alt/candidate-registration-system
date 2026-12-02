@@ -20,6 +20,10 @@ app=Flask(__name__)
 app.secret_key=os.getenv("FLASK_SECRET_KEY","candidate-portal-change-me")
 register_party_branding(app)
 
+@app.get("/.well-known/assetlinks.json")
+def android_assetlinks():
+    return send_from_directory(app.static_folder, "assetlinks.json", mimetype="application/json")
+
 db_url=(os.getenv("CANDIDATE_DATABASE_URL","").strip()
         or os.getenv("MASTER_REGISTER_DATABASE_URL","").strip()
         or os.getenv("DATABASE_URL","").strip()
