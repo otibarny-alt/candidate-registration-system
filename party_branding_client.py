@@ -7,7 +7,7 @@ import time
 from urllib.request import Request, urlopen
 
 import psycopg
-from flask import jsonify
+from flask import jsonify, request
 
 
 DEFAULT = {
@@ -127,6 +127,9 @@ def register_party_branding(app):
 
     @app.after_request
     def apply_party_brand(response):
+        # The signed ODM APK has fixed branding, independent of the active portal party.
+        if request.endpoint == "download_android_app":
+            return response
         content_type = str(response.headers.get("Content-Type") or "").lower()
         if response.direct_passthrough or "text/html" not in content_type:
             return response
