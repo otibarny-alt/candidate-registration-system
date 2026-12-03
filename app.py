@@ -20,19 +20,6 @@ app=Flask(__name__)
 app.secret_key=os.getenv("FLASK_SECRET_KEY","candidate-portal-change-me")
 register_party_branding(app)
 
-@app.get("/.well-known/assetlinks.json")
-def android_assetlinks():
-    return send_from_directory(app.static_folder, "assetlinks.json", mimetype="application/json")
-
-
-@app.get("/download-app")
-def download_android_app():
-    return render_template("download_app.html")
-
-@app.get("/download-apk")
-def download_android_apk():
-    return send_from_directory(os.path.join(app.static_folder, "downloads"), "ODM_2027_Party_Primaries_V1.1.0.apk", as_attachment=True, mimetype="application/vnd.android.package-archive", max_age=0)
-
 db_url=(os.getenv("CANDIDATE_DATABASE_URL","").strip()
         or os.getenv("MASTER_REGISTER_DATABASE_URL","").strip()
         or os.getenv("DATABASE_URL","").strip()
@@ -1026,6 +1013,7 @@ def main_navigation_dashboard():
         {"group":"Registration & Lookup","title":"Membership / Polling Centre Lookup","description":"Use a National ID to find the voter's registered name and polling centre.","url":service_url(VOTING_SYSTEM_BASE_URL,"voter-polling-center-lookup"),"icon":"LOC"},
         {"group":"Polling Terminals","title":"Entrance Verification Terminal","description":"Log in to verify voters before they proceed to vote.","url":service_url(VERIFICATION_SYSTEM_BASE_URL,"login"),"icon":"VER"},
         {"group":"Polling Terminals","title":"Voting Terminal","description":"Log in to the station voting terminal after entrance verification is active.","url":service_url(VOTING_SYSTEM_BASE_URL,"terminal-login"),"icon":"VOTE"},
+        {"group":"Polling Terminals","title":"Terminals License","description":"Choose a polling stream and pay KES 2,600 by M-PESA for its three terminal credentials.","url":service_url(VOTING_SYSTEM_BASE_URL,"stream-licences")+"/","icon":"LIC"},
         {"group":"Results Dashboards","title":"Gubernatorial Results","description":"Open the Gubernatorial nomination results dashboard.","url":RESULT_DASHBOARD_URLS["gubernatorial"],"icon":"G"},
         {"group":"Results Dashboards","title":"Senatorial Results","description":"Open the Senatorial nomination results dashboard.","url":RESULT_DASHBOARD_URLS["senatorial"],"icon":"S"},
         {"group":"Results Dashboards","title":"Women Representative Results","description":"Open the Women Representative nomination results dashboard.","url":RESULT_DASHBOARD_URLS["women_representative"],"icon":"WR"},

@@ -13,7 +13,6 @@
 <body>
 <main class="nav-shell">
  <header class="nav-hero"><img class="candidate-portal-banner" src="{{ party_brand.header_url or url_for('static',filename='odm_orange_voting_banner.png') }}" alt="{{ party_brand.abbreviation }} 2027 Party Primaries Voting System"><h1>Main Navigation Dashboard</h1><p>Select a section, then choose the service to open.</p></header>
- <p style="text-align:center;margin:14px 0"><a href="{{ url_for('download_android_app') }}" style="display:inline-block;background:#b95000;color:white;padding:11px 18px;border-radius:9px;font-weight:bold;text-decoration:none">Download ODM Android App</a></p>
  <div class="nav-accordions">
  {% for group_name,items in groups %}
  <details class="nav-group" {% if loop.first %}open{% endif %}>
