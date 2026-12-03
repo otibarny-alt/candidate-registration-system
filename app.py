@@ -24,6 +24,15 @@ register_party_branding(app)
 def android_assetlinks():
     return send_from_directory(app.static_folder, "assetlinks.json", mimetype="application/json")
 
+
+@app.get("/download-app")
+def download_android_app():
+    return render_template("download_app.html")
+
+@app.get("/download-apk")
+def download_android_apk():
+    return send_from_directory(os.path.join(app.static_folder, "downloads"), "ODM_2027_Party_Primaries_V1.1.0.apk", as_attachment=True, mimetype="application/vnd.android.package-archive", max_age=0)
+
 db_url=(os.getenv("CANDIDATE_DATABASE_URL","").strip()
         or os.getenv("MASTER_REGISTER_DATABASE_URL","").strip()
         or os.getenv("DATABASE_URL","").strip()
