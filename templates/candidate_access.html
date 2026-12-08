@@ -1,16 +1,23 @@
 <!doctype html><link rel=stylesheet href=/static/style.css><meta name=viewport content="width=device-width,initial-scale=1">
+{% set agent_sign_in = request.args.get('next') == 'agents' %}
+<title>{{ 'Candidate Agents Sign-In' if agent_sign_in else 'Candidate Application Access' }}</title>
 <div class=wrap><div class="card narrow">
 <img class="candidate-portal-banner" src="{{ party_brand.header_url or url_for('static', filename='odm_orange_voting_banner.png') }}" alt="{{ party_brand.abbreviation }} 2027 Party Primaries Voting System">
-<nav class="portal-card-nav"><a href="{{url_for('main_navigation_dashboard')}}">Main Dashboard</a><a href="{{url_for('candidate_register')}}">New Candidate Registration</a></nav>
+<nav class="portal-card-nav"><a href="{{url_for('main_navigation_dashboard')}}">Main Dashboard</a>{% if not agent_sign_in %}<a href="{{url_for('candidate_register')}}">New Candidate Registration</a>{% endif %}</nav>
+{% if agent_sign_in %}
+<h1>Candidate Agents Sign-In</h1>
+<p>Approved candidates can sign in with their own National ID and registered phone number to assign one agent per polling station in their contest area.</p>
+{% else %}
 <h1>Check {{ party_brand.abbreviation }} Application Status or Open Your Application</h1>
 <p>Registered candidates can enter their National ID and registered phone number to view whether an existing application is Pending, Accepted or Rejected.</p>
+{% endif %}
 {% if message %}<div class=success>{{message}}</div>{% endif %}
 {% if error %}<div class=error>{{error}}</div>{% endif %}
-<form method=post autocomplete=off>
-<label>National ID</label><input name=national_id inputmode=numeric autocomplete=off required>
-<label>Registered Phone Number</label><input id=registered_phone name=phone type=tel inputmode=tel autocomplete=off autocapitalize=off spellcheck=false data-lpignore=true data-1p-ignore required>
-<button>Verify and Continue</button>
+<form method="post" action="{{ url_for('candidate_access', next='agents') if agent_sign_in else url_for('candidate_access') }}" autocomplete="off">
+<label>{{ 'Candidate’s National ID' if agent_sign_in else 'National ID' }}</label><input name=national_id inputmode=numeric autocomplete=off required>
+<label>{{ 'Candidate’s Registered Phone Number' if agent_sign_in else 'Registered Phone Number' }}</label><input id=registered_phone name=phone type=tel inputmode=tel autocomplete=off autocapitalize=off spellcheck=false data-lpignore=true data-1p-ignore required>
+<button>{{ 'Sign In to Manage Agents' if agent_sign_in else 'Verify and Continue' }}</button>
 </form>
-<p class=muted>You will see only your own candidate application. Other candidates’ records and administrative files are restricted.</p>
+{% if not agent_sign_in %}<p class=muted>You will see only your own candidate application. Other candidates’ records and administrative files are restricted.</p>{% endif %}
 </div></div>
 <script>window.addEventListener('pageshow',()=>{const phone=document.getElementById('registered_phone');if(phone)phone.value='';});</script>
