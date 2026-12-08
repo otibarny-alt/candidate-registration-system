@@ -33,7 +33,7 @@
     {% if not error %}<p>Select a polling station to check its authorized candidate agents against their National IDs.</p>{% endif %}
   {% else %}
     <h1>Candidate Agents</h1>
-    {% if candidate %}<p><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area. Verify the agent’s National ID to fill in their registered name, then enter their telephone number.</p>{% endif %}
+    {% if candidate %}<p><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area. Verify the agent’s National ID to fill in their registered name, then enter their telephone number. Saving also adds that number to the voters register if the phone field is blank.</p>{% endif %}
   {% endif %}
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% else %}
   {% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}

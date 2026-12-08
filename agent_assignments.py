@@ -110,5 +110,9 @@ def save(conn, candidate_id, station_key, national_id, phone, station, scope):
         full_name=EXCLUDED.full_name,national_id=EXCLUDED.national_id,phone=EXCLUDED.phone,
         updated_at=EXCLUDED.updated_at,verified_at=EXCLUDED.verified_at""",
         (candidate_id,station_key,name,national_id,phone))
-    conn.execute("UPDATE master_voters SET membership_type=%s,updated_at=NOW() WHERE national_id=%s",
-                 (OFFICIAL,national_id))
+    conn.execute("""UPDATE master_voters
+                    SET membership_type=%s,
+                        phone=CASE WHEN COALESCE(phone,'') ~ '^[[:space:]]*$' THEN %s ELSE phone END,
+                        updated_at=NOW()
+                    WHERE national_id=%s""",
+                 (OFFICIAL,phone,national_id))
