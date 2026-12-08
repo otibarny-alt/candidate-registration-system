@@ -192,14 +192,9 @@
       previewWrap.scrollIntoView({behavior:'smooth',block:'center'});
     });
 
-    form.addEventListener('submit',function(ev){
-      if(input.files && input.files.length && !hidden.value){
-        ev.preventDefault();
-        status.className='lookup-status lookup-error';
-        status.textContent='You selected a photo but have not cropped it. Click “Crop & Use Photo” before saving.';
-        wrap.hidden=false;
-        wrap.scrollIntoView({behavior:'smooth',block:'center'});
-      }
+    form.addEventListener('submit',function(){
+      const pending=document.getElementById('photo_crop_pending');
+      if(pending) pending.value=input.files?.length && !hidden.value?'1':'0';
     });
   }
 

@@ -503,13 +503,18 @@ def update_candidate_editable_fields(c, form):
     email=form.get("email",c.email or "").strip()[:160]
     if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email):
         raise ValueError("Enter a valid email address.")
-    c.email=email
-    c.bio=form.get("bio",c.bio or "").strip()
+    declarations={}
     for field,label in DECLARATION_FIELDS:
-        answer=form.get(field,"").strip().lower()
+        if field not in form:
+            continue
+        answer=form[field].strip().lower()
         if answer not in {"yes","no"}:
             raise ValueError(f"Select YES or NO for {label}")
-        setattr(c,field,answer=="yes")
+        declarations[field]=answer=="yes"
+    c.email=email
+    c.bio=form.get("bio",c.bio or "").strip()
+    for field,value in declarations.items():
+        setattr(c,field,value)
 
 def candidate_document_catalog(c):
     return [
@@ -532,15 +537,49 @@ def candidate_rejection_labels(c):
     selected=set(candidate_rejection_keys(c))
     return [label for key,label,_present in candidate_document_catalog(c) if key in selected]
 
-def save_candidate_pdf_uploads(c):
-    changed=set()
-    for field,label in (*PDF_DOCUMENTS,GOVERNOR_PDF_DOCUMENT,PLWD_PDF_DOCUMENT,PUBLIC_OFFICER_PDF_DOCUMENT,BANKRUPTCY_PDF_DOCUMENT,APPEAL_REVIEW_PDF_DOCUMENT,CHAPTER_SIX_APPEAL_PDF_DOCUMENT):
+def save_candidate_uploads(c, allowed=None):
+    """Apply valid uploads independently, retaining any saved version on error."""
+    saved=set()
+    errors=[]
+    if allowed is None or "passport_photo" in allowed:
+        cropped_photo=request.form.get("cropped_photo","").strip()
+        if cropped_photo:
+            try:
+                photo,mime=validated_candidate_photo(cropped_photo)
+            except (ValueError,RuntimeError) as exc:
+                errors.append(str(exc))
+            else:
+                c.photo,c.photo_mime=photo,mime
+                c.photo_validated=True
+                saved.add("passport_photo")
+        elif request.form.get("photo_crop_pending")=="1":
+            errors.append("To save the selected passport photo, crop it and select Crop & Use Photo.")
+    for field,label in candidate_required_documents(c):
+        if allowed is not None and field not in allowed:
+            continue
         upload=request.files.get(field)
-        if upload and str(upload.filename or "").strip():
-            max_pages=2 if field=="summarized_cv" else None
-            setattr(c,field,validated_pdf_upload(upload,label,max_pages=max_pages))
-            changed.add(field)
-    return changed
+        if not upload or not str(upload.filename or "").strip():
+            continue
+        try:
+            pdf=validated_pdf_upload(upload,label,max_pages=2 if field=="summarized_cv" else None)
+        except ValueError as exc:
+            errors.append(str(exc))
+        else:
+            setattr(c,field,pdf)
+            saved.add(field)
+    return saved,errors
+
+
+def persist_candidate_progress(c,saved_uploads,errors):
+    if candidate_list_is_final():
+        db.session.rollback()
+        return render_candidate_form_page(c,error="The candidate list became FINAL while this form was open. Your changes were not saved."),423
+    c.application_date=datetime.now(timezone.utc).isoformat(timespec="seconds")
+    db.session.commit()
+    if errors:
+        return render_candidate_form_page(c,upload_errors=errors,saved_uploads=len(saved_uploads)),400
+    return redirect(url_for("candidate_edit",candidate_id=c.id,saved=1))
+
 
 _FACE_CASCADES=[cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades,name)) for name in (
     "haarcascade_frontalface_default.xml",
@@ -1752,7 +1791,7 @@ def candidate_new():
     if candidate_logged_in() and not logged_in():
         existing=existing_candidate_for_national_id(candidate_session_national_id(),party_code=candidate_session_party_code())
         if existing:
-            if request.method=="POST" and existing.approval_status=="not_submitted":
+            if request.method=="POST":
                 return save_candidate(existing)
             return redirect(url_for("candidate_edit",candidate_id=existing.id))
     if candidate_list_is_final():
@@ -1784,85 +1823,38 @@ def save_candidate(c):
     if candidate_list_is_final():
         return render_candidate_form_page(c,error="The candidate list is FINAL. No application changes are permitted until a Level 2 administrator unlocks it."),423
 
-    # Accepted applications remain view-only. Draft, pending and rejected
-    # applicants may progressively save declarations, email, biography and
-    # available uploads. Identity, position and electoral area remain locked.
     if c is not None and candidate_logged_in():
+        c=Candidate.query.filter_by(id=c.id).populate_existing().with_for_update().first_or_404()
+        if not candidate_can_access(c):
+            abort(403)
         if c.approval_status=="approved":
             return render_candidate_form_page(c,error="This accepted application is view-only. No fields can be changed."),423
-        if c.approval_status in {"pending","not_submitted"}:
-            try:
-                update_candidate_editable_fields(c,request.form)
-            except ValueError as exc:
-                return render_candidate_form_page(c,error=str(exc))
-            cropped_photo=request.form.get("cropped_photo","").strip()
-            if cropped_photo:
-                try:
-                    c.photo,c.photo_mime=validated_candidate_photo(cropped_photo)
-                    c.photo_validated=True
-                except (ValueError,RuntimeError) as exc:
-                    return render_candidate_form_page(c,error=str(exc))
-            try:
-                save_candidate_pdf_uploads(c)
-            except ValueError as exc:
-                return render_candidate_form_page(c,error=str(exc))
-            missing_documents=candidate_missing_documents(c)
-            complete=bool(c.photo and c.photo_validated and not missing_documents)
-            c.approval_status="pending" if complete else "not_submitted"
-            # Record every successful applicant save, whether it is the first
-            # application submission or a later amendment to a saved draft.
-            c.application_date=datetime.now(timezone.utc).isoformat(timespec="seconds")
-            if candidate_list_is_final():
-                db.session.rollback()
-                return render_candidate_form_page(c,error="The candidate list became FINAL while this update was open. Your documents were not saved."),423
-            db.session.commit()
-            return redirect(url_for("candidate_edit",candidate_id=c.id,saved=1))
-        if c.approval_status!="rejected":
+        if c.approval_status not in {"pending","not_submitted","rejected"}:
             return render_candidate_form_page(c,error="This application is not open for editing."),423
 
+        errors=[]
         try:
             update_candidate_editable_fields(c,request.form)
         except ValueError as exc:
-            return render_candidate_form_page(c,error=str(exc))
-        rejection_keys=set(candidate_rejection_keys(c))
-        applicable_keys={key for key,_label,_present in candidate_document_catalog(c)}
-        rejection_keys &= applicable_keys
-        if not rejection_keys:
-            c.rejection_reasons=None
-        if "passport_photo" in rejection_keys:
-            cropped_photo=request.form.get("cropped_photo","").strip()
-            if cropped_photo:
-                try:
-                    c.photo,c.photo_mime=validated_candidate_photo(cropped_photo)
-                    c.photo_validated=True
-                    rejection_keys.discard("passport_photo")
-                except (ValueError,RuntimeError) as exc:
-                    return render_candidate_form_page(c,error=str(exc))
-        try:
-            uploaded_documents=save_candidate_pdf_uploads(c)
-        except ValueError as exc:
-            return render_candidate_form_page(c,error=str(exc))
-        rejection_keys-=set(uploaded_documents)
+            errors.append(str(exc))
 
-        if candidate_list_is_final():
-            db.session.rollback()
-            return render_candidate_form_page(c,error="The candidate list became FINAL while this correction was open. Your document was not saved."),423
-        missing_documents=candidate_missing_documents(c)
+        rejected=c.approval_status=="rejected"
+        applicable={key for key,_label,_present in candidate_document_catalog(c)}
+        rejection_keys=set(candidate_rejection_keys(c)) & applicable if rejected else set()
+        saved_uploads,upload_errors=save_candidate_uploads(c,rejection_keys if rejected else None)
+        errors.extend(upload_errors)
+        rejection_keys-=saved_uploads
         if rejection_keys:
             c.approval_status="rejected"
             c.rejection_reason="document_review"
             c.rejection_reasons=json.dumps(sorted(rejection_keys))
-        elif c.photo and c.photo_validated and not missing_documents:
-            c.approval_status="pending"
-            c.rejection_reason=None
-            c.rejection_reasons=None
         else:
-            c.approval_status="not_submitted"
-            c.rejection_reason=None
-            c.rejection_reasons=None
-        c.application_date=datetime.now(timezone.utc).isoformat(timespec="seconds")
-        db.session.commit()
-        return redirect(url_for("candidate_edit",candidate_id=c.id,saved=1))
+            complete=bool(c.photo and c.photo_validated and not candidate_missing_documents(c))
+            c.approval_status="pending" if complete else "not_submitted"
+            if rejected:
+                c.rejection_reason=None
+                c.rejection_reasons=None
+        return persist_candidate_progress(c,saved_uploads,errors)
 
     f=request.form
     position=f.get("position","").strip()
@@ -1992,40 +1984,11 @@ def save_candidate(c):
         c.application_date=datetime.now(timezone.utc).isoformat(timespec="seconds")
         db.session.commit()
 
-    cropped_photo=f.get("cropped_photo","").strip()
-    if cropped_photo:
-        try:
-            c.photo,c.photo_mime=validated_candidate_photo(cropped_photo)
-            c.photo_validated=True
-        except (ValueError,RuntimeError) as exc:
-            return render_candidate_form_page(c,error=str(exc))
-    try:
-        save_candidate_pdf_uploads(c)
-    except ValueError as exc:
-        return render_candidate_form_page(c,error=str(exc))
-    missing_documents=candidate_missing_documents(c)
-    if c.photo and c.photo_validated and not missing_documents:
-        c.approval_status="pending"
-    else:
-        c.approval_status="not_submitted"
+    saved_uploads,errors=save_candidate_uploads(c)
+    complete=bool(c.photo and c.photo_validated and not candidate_missing_documents(c))
+    c.approval_status="pending" if complete else "not_submitted"
+    return persist_candidate_progress(c,saved_uploads,errors)
 
-    # A rejected candidate may correct only the document identified by the
-    # administrator. A valid replacement resubmits the application for review;
-    # it never approves the candidate automatically.
-    if candidate_logged_in() and not logged_in() and c.approval_status=="rejected":
-        if c.rejection_reason=="improper_candidate_picture" and not cropped_photo:
-            return render_candidate_form_page(c,error="Select, crop and confirm a fresh passport photo before resubmitting this rejected application.")
-        c.approval_status="pending"
-        c.rejection_reason=None
-
-    if candidate_list_is_final():
-        db.session.rollback()
-        return render_candidate_form_page(c,error="The candidate list became FINAL while this form was open. Your changes were not saved."),423
-    c.application_date=datetime.now(timezone.utc).isoformat(timespec="seconds")
-    db.session.commit()
-    if logged_in():
-        return redirect(url_for("dashboard"))
-    return redirect(url_for("candidate_edit",candidate_id=c.id,saved=1))
 
 @app.get("/candidate-photo/<int:candidate_id>")
 def candidate_photo(candidate_id):

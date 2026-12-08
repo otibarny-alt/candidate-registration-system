@@ -10,13 +10,16 @@
 {% if self_service and candidate %}<div class="decision-notice decision-{{candidate.approval_status or 'not_submitted'}}"><b>Application status:</b> {% if candidate.approval_status=='approved' %}ACCEPTED{% elif candidate.approval_status=='rejected' %}REJECTED{% elif candidate.approval_status=='pending' %}PENDING APPROVAL{% else %}IN PROGRESS{% endif %}{% if candidate.approval_status == 'not_submitted' %} — your progress is saved. Add the remaining uploads when available.{% elif candidate.approval_status == 'pending' %} — your application is complete and awaiting administrator review. Email, biography, declarations and uploads remain editable during review.{% elif candidate.approval_status == 'approved' %} — your application is accepted for inclusion on the ballot. All fields are locked.{% else %} — your application is not included on the ballot.<br><b>Documents requiring correction:</b>{% if rejection_document_labels %}<ul class="candidate-rejection-list">{% for label in rejection_document_labels %}<li>{{label}}</li>{% endfor %}</ul><span>You may save available corrections progressively.</span>{% else %} Update the editable application details and save your progress.{% endif %}{% endif %}</div>{% endif %}
 {% if self_service and verified_member.geography_verified %}<div class="eligibility-notice"><b>Your verified voter area:</b> {{verified_member.county|replace('_',' ')|title}} · {{verified_member.constituency|replace('_',' ')|title}} · {{verified_member.ward|replace('_',' ')|title}}{% if verified_member.polling_station %}<br><b>Polling station:</b> {{verified_member.polling_station|replace('_',' ')|title}}{% endif %}<br><span>Governor, Senator and Woman Representative applications are restricted to this county; MNA to this constituency; and MCA to this ward. President is national.</span></div>{% elif self_service %}<div class="error">Your voter area could not be refreshed. Please log out and sign in again before editing a non-presidential application.</div>{% endif %}
 {% if saved %}<div class="success">Your application progress has been saved successfully. You may return later to add the remaining uploads.</div>{% endif %}
-{% if error %}<div class=error>{{error}}</div>{% endif %}
+{% if error %}<div class=error role="alert">{{error}}</div>{% endif %}
+{% if saved_uploads %}<div class="success" role="status">{{ saved_uploads }} upload{{ '' if saved_uploads==1 else 's' }} saved. Previously saved files are still available.</div>{% endif %}
+{% if upload_errors %}<div class="error" role="alert"><strong>Check these items before your next save</strong><ul>{% for message in upload_errors %}<li>{{ message }}</li>{% endfor %}</ul></div>{% endif %}
 <div class="application-progress" id="applicationProgress" data-server-percent="{{application_progress.percent}}">
   <div class="application-progress-heading"><b>Application completion</b><span id="applicationProgressPercent">{{application_progress.percent}}%</span></div>
   <div class="application-progress-track" role="progressbar" aria-label="Application completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{application_progress.percent}}"><div id="applicationProgressFill" class="application-progress-fill" style="width:{{application_progress.percent}}%"></div></div>
-  <small id="applicationProgressText">{{application_progress.completed}} of {{application_progress.total}} currently applicable uploads saved. You can save available documents and return later.</small>
+  <small id="applicationProgressText">{{application_progress.completed}} of {{application_progress.total}} required uploads saved. You can save available documents and return later.</small>
+  <small id="pendingUploads" aria-live="polite"></small>
 </div>
-<form method=post enctype=multipart/form-data id=candidateForm><fieldset class="form-lock-fieldset" {% if list_locked %}disabled{% endif %}>
+<form method="post" action="{{ url_for('candidate_edit',candidate_id=candidate.id) if candidate else url_for('candidate_new') }}" enctype="multipart/form-data" id="candidateForm"><input type="hidden" id="photo_crop_pending" name="photo_crop_pending" value="0"><fieldset class="form-lock-fieldset" {% if list_locked %}disabled{% endif %}>
 <div class=grid>
 <div><label>National ID</label>
 <div class="lookup-row"><input id="national_id" name=national_id inputmode="numeric" autocomplete="off" required {% if self_service %}readonly{% endif %} value="{{candidate.national_id if candidate else (verified_member.national_id if verified_member else '')}}">{% if not self_service %}<button type="button" class="lookup-btn" id="lookup_member_btn">Lookup Member</button>{% endif %}</div>
@@ -58,7 +61,7 @@
 <input type="file" id="{{plwd_field}}" name="{{plwd_field}}" accept="application/pdf,.pdf"
   {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
 {% if candidate and candidate|attr(plwd_field) %}
-<a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=plwd_field)}}">View saved PDF</a>
+<a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=plwd_field)}}">Saved PDF · View</a>
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
 </div>
@@ -76,7 +79,7 @@
 <input type="file" id="{{resignation_field}}" name="{{resignation_field}}" accept="application/pdf,.pdf"
   {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
 {% if candidate and candidate|attr(resignation_field) %}
-<a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=resignation_field)}}">View saved PDF</a>
+<a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=resignation_field)}}">Saved PDF · View</a>
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
 </div>
@@ -94,7 +97,7 @@
 <input type="file" id="{{bankruptcy_field}}" name="{{bankruptcy_field}}" accept="application/pdf,.pdf"
   {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
 {% if candidate and candidate|attr(bankruptcy_field) %}
-<a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=bankruptcy_field)}}">View saved PDF</a>
+<a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=bankruptcy_field)}}">Saved PDF · View</a>
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
 </div>
@@ -112,7 +115,7 @@
 <input type="file" id="{{appeal_field}}" name="{{appeal_field}}" accept="application/pdf,.pdf"
   {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
 {% if candidate and candidate|attr(appeal_field) %}
-<a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=appeal_field)}}">View saved PDF</a>
+<a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=appeal_field)}}">Saved PDF · View</a>
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
 </div>
@@ -130,7 +133,7 @@
 <input type="file" id="{{chapter_six_field}}" name="{{chapter_six_field}}" accept="application/pdf,.pdf"
   {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
 {% if candidate and candidate|attr(chapter_six_field) %}
-<a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=chapter_six_field)}}">View saved PDF</a>
+<a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=chapter_six_field)}}">Saved PDF · View</a>
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
 </div>
@@ -202,7 +205,7 @@
     <input type="file" id="{{field}}" name="{{field}}" accept="application/pdf,.pdf"
       {% if existing_candidate and candidate.approval_status not in ['pending','not_submitted'] and field not in rejected_document_keys %}disabled{% endif %}>
     {% if candidate and candidate|attr(field) %}
-    <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=field)}}">View saved PDF</a>
+    <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=field)}}">Saved PDF · View</a>
     {% endif %}
   </div>
   {% endfor %}
@@ -213,7 +216,7 @@
     <input type="file" id="{{academic_field}}" name="{{academic_field}}" accept="application/pdf,.pdf"
       {% if existing_candidate and candidate.approval_status not in ['pending','not_submitted'] and academic_field not in rejected_document_keys %}disabled{% endif %}>
     {% if candidate and candidate|attr(academic_field) %}
-    <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=academic_field)}}">View saved PDF</a>
+    <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=academic_field)}}">Saved PDF · View</a>
     {% endif %}
   </div>
 </div>
@@ -430,26 +433,12 @@ mandatorySelects.forEach(select=>{
 });
 
 function updateApplicationProgress(){
-  const photoInput=document.getElementById('photo_input');
-  const croppedPhoto=document.getElementById('cropped_photo');
-  const savedPhoto=!!document.querySelector('.existing-photo-wrap img');
-  let total=1;
-  let completed=(savedPhoto || (croppedPhoto && croppedPhoto.value) || (photoInput && photoInput.files.length))?1:0;
-  document.querySelectorAll('.candidate-document-field input[type="file"]').forEach(input=>{
-    const field=input.closest('.candidate-document-field');
-    if(!field || field.style.display==='none')return;
-    total+=1;
-    if(input.files.length || field.querySelector('.document-view-link'))completed+=1;
-  });
-  const percent=total?Math.round((completed*100)/total):100;
-  const fill=document.getElementById('applicationProgressFill');
-  const percentLabel=document.getElementById('applicationProgressPercent');
-  const text=document.getElementById('applicationProgressText');
-  const track=document.querySelector('.application-progress-track');
-  if(fill)fill.style.width=percent+'%';
-  if(percentLabel)percentLabel.textContent=percent+'%';
-  if(text)text.textContent=completed+' of '+total+' currently applicable uploads available. Save now and return later for the rest.';
-  if(track)track.setAttribute('aria-valuenow',String(percent));
+  const pending=document.getElementById('pendingUploads');
+  const cropped=document.getElementById('cropped_photo');
+  const documents=[...document.querySelectorAll('.candidate-document-field input[type="file"]')];
+  const selected=documents.filter(input=>!input.disabled && input.files.length &&
+    input.closest('.candidate-document-field').style.display!=='none').length + Number(Boolean(cropped?.value));
+  pending.textContent=selected ? `${selected} new upload${selected===1?'':'s'} ready to save.` : '';
 }
 
 document.querySelectorAll('#candidateForm input[type="file"]').forEach(input=>{
@@ -491,4 +480,4 @@ updateApplicationProgress();
 
 
 </script>
-<script src="/static/photo_cropper.js?v=38"></script>
+<script src="/static/photo_cropper.js?v=39"></script>
