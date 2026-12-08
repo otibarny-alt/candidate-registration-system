@@ -2,7 +2,7 @@
 # V1.32: candidate photos may use a plain background of any colour.
 import os, csv, re, uuid, base64, hmac, time, json, secrets
 from datetime import datetime, timezone
-from types import SimpleNamespace
+from functools import lru_cache
 from io import BytesIO, StringIO
 import requests
 import cv2
@@ -17,6 +17,7 @@ from werkzeug.security import check_password_hash
 from pypdf import PdfReader
 from party_branding_client import get_brand, register_party_branding
 from agent_stations import permitted_station, polling_stations
+import agent_assignments
 
 app=Flask(__name__)
 app.secret_key=os.getenv("FLASK_SECRET_KEY","candidate-portal-change-me")
@@ -117,9 +118,9 @@ def set_master_membership_type(national_id,membership_type):
         with conn.cursor() as cur:
             cur.execute("ALTER TABLE master_voters ADD COLUMN IF NOT EXISTS membership_type TEXT NOT NULL DEFAULT 'Ordinary Member'")
             cur.execute("""UPDATE master_voters SET membership_type=%s,updated_at=NOW()
-                           WHERE active AND national_id=%s""",(membership_type,national_id))
+                           WHERE active AND national_id=%s AND membership_type IS DISTINCT FROM 'Election Official'""",(membership_type,national_id))
             if cur.rowcount!=1:
-                raise ValueError("The candidate National ID was not found in the active voters register.")
+                raise ValueError("The voter must be active in the master register and released from any election-official assignment.")
         conn.commit()
 
 def sync_approved_candidate_membership_types():
@@ -131,7 +132,8 @@ def sync_approved_candidate_membership_types():
         with conn.cursor() as cur:
             cur.execute("ALTER TABLE master_voters ADD COLUMN IF NOT EXISTS membership_type TEXT NOT NULL DEFAULT 'Ordinary Member'")
             cur.execute("""UPDATE master_voters SET membership_type='Life Member',updated_at=NOW()
-                           WHERE active AND national_id=ANY(%s)""",(ids,))
+                           WHERE active AND national_id=ANY(%s)
+                             AND membership_type IS DISTINCT FROM 'Election Official'""",(ids,))
             changed=cur.rowcount
         conn.commit()
     return changed
@@ -1297,26 +1299,15 @@ def filter_agent_stations(stations):
     return remaining, options, selected
 
 
-def verify_candidate_agent(national_id, station, scope):
-    if not re.fullmatch(r"[0-9]{7,8}", national_id):
-        raise ValueError("Enter a 7- or 8-digit National ID.")
-    try:
-        member=lookup_membership(national_id, reject_inactive=True)
-    except Exception as exc:
-        app.logger.warning("Agent voters-register lookup unavailable (%s)", type(exc).__name__)
-        raise RuntimeError("The voters register is temporarily unavailable. Try again.") from exc
-    if not member or str(member.get("national_id") or "").strip()!=national_id:
-        raise ValueError("This National ID was not found in the voters register.")
-    # A national contest can appoint agents across counties, with each agent
-    # drawn from the county of the polling station they will attend.
-    agent_scope="county" if scope=="national" else scope
-    voter=SimpleNamespace(**{field:member.get(field) for field in AGENT_AREA_FIELDS})
-    if not permitted_station(voter, station, agent_scope):
-        raise ValueError(f"The agent must be registered in the same {agent_scope}: {station['labels'][agent_scope]}.")
-    name=" ".join(str(member.get("full_name") or "").split())
-    if not name or len(name)>180:
-        raise ValueError("The voter record has no usable full name. Ask an administrator to check the register.")
-    return name
+@lru_cache(maxsize=1)
+def initialize_candidate_agent_store(database_url):
+    def legacy_rows():
+        return [tuple(row) for row in db.session.query(
+            CandidateAgent.candidate_id, CandidateAgent.station_key, CandidateAgent.full_name,
+            CandidateAgent.national_id, CandidateAgent.phone, CandidateAgent.updated_at,
+        ).all()]
+    with agent_assignments.connect(database_url) as conn:
+        agent_assignments.initialize(conn, legacy_rows)
 
 
 @app.route("/candidate/agents", methods=["GET", "POST"])
@@ -1333,9 +1324,10 @@ def candidate_agents():
         return render_template("candidate_agents.html", error="An active, approved candidate application is required."),403
     try:
         directory = polling_stations(COUNTY_MAIN)
-    except (OSError, ValueError, KeyError):
-        app.logger.exception("Candidate agent station directory unavailable")
-        return render_template("candidate_agents.html", error="The polling-station directory is temporarily unavailable."),503
+        initialize_candidate_agent_store(MASTER_REGISTER_DATABASE_URL)
+    except (OSError, ValueError, KeyError, RuntimeError, psycopg.Error):
+        app.logger.exception("Candidate agent register unavailable")
+        return render_template("candidate_agents.html", error="The polling-station directory or master voters register is temporarily unavailable."),503
 
     position = next(((label, scope) for key, label, scope in POSITIONS if key==candidate.position), None)
     if not position:
@@ -1368,47 +1360,46 @@ def candidate_agents():
         if station_key not in keys:
             abort(400, "Select the polling station through the filters before saving.")
         action = request.form.get("action")
-        if action=="remove":
-            CandidateAgent.query.filter_by(candidate_id=candidate.id, station_key=station_key).delete()
-            session["candidate_agents_message"] = "Agent authorization removed."
-        elif action in {"verify","save"}:
-            national_id = request.form.get("national_id", "").strip()
-            phone = re.sub(r"[ +()-]", "", request.form.get("phone", ""))
-            if re.fullmatch(r"(?:0[17]|254[17])[0-9]{8}", phone):
-                phone = "0" + phone[-9:]
-            name = ""
-            try:
-                name = verify_candidate_agent(national_id, stations[station_key], scope)
-                verified_station = station_key
-            except ValueError as exc:
-                errors[station_key] = str(exc)
-            except RuntimeError as exc:
-                errors[station_key] = str(exc)
-                error_status = 503
-            attempted[station_key] = {"full_name": name, "national_id": national_id, "phone": phone}
-            if action=="save" and not errors:
-                if not re.fullmatch(r"0[17][0-9]{8}", phone):
-                    errors[station_key] = "Enter a valid Kenyan mobile number."
-                else:
-                    db.session.execute(text("""INSERT INTO candidate_agent
-                        (candidate_id, station_key, full_name, national_id, phone, updated_at, verified_at)
-                        VALUES (:candidate_id, :station_key, :full_name, :national_id, :phone, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                        ON CONFLICT (candidate_id, station_key) DO UPDATE SET
-                        full_name=EXCLUDED.full_name, national_id=EXCLUDED.national_id,
-                        phone=EXCLUDED.phone, updated_at=EXCLUDED.updated_at, verified_at=EXCLUDED.verified_at"""), {
-                        "candidate_id":candidate.id, "station_key":station_key, **attempted[station_key],
-                    })
-                    session["candidate_agents_message"] = "Authorized agent saved for " + stations[station_key]["name"] + "."
-        else:
+        national_id = request.form.get("national_id", "").strip()
+        phone = re.sub(r"[ +()-]", "", request.form.get("phone", ""))
+        if re.fullmatch(r"(?:0[17]|254[17])[0-9]{8}", phone):
+            phone = "0" + phone[-9:]
+        name=""
+        if action not in {"remove","verify","save"}:
             abort(400)
+        try:
+            with agent_assignments.connect(MASTER_REGISTER_DATABASE_URL) as conn:
+                if action=="remove":
+                    agent_assignments.release(conn,candidate.id,station_key)
+                elif action=="verify":
+                    name=agent_assignments.verify(conn,candidate.id,station_key,national_id,stations[station_key],scope)
+                    verified_station=station_key
+                else:
+                    if not re.fullmatch(r"0[17][0-9]{8}", phone):
+                        raise ValueError("Enter a valid Kenyan mobile number.")
+                    agent_assignments.save(conn,candidate.id,station_key,national_id,phone,stations[station_key],scope)
+        except ValueError as exc:
+            errors[station_key]=str(exc)
+        except psycopg.errors.UniqueViolation:
+            errors[station_key]="This agent already has an assignment and must be released first."
+        except (RuntimeError, psycopg.Error):
+            app.logger.exception("Candidate agent assignment could not be verified or changed")
+            errors[station_key]="The master voters register is temporarily unavailable. Please try again."
+            error_status=503
+        attempted[station_key] = {"full_name": name, "national_id": national_id, "phone": phone}
         if action!="verify" and not errors:
-            db.session.commit()
+            session["candidate_agents_message"] = ("Agent released." if action=="remove" else
+                "Authorized agent saved for " + stations[station_key]["name"] + ".")
             return redirect(url_for("candidate_agents", page=page, **selected), code=303)
 
-    saved = CandidateAgent.query.filter(CandidateAgent.candidate_id==candidate.id,
-                                        CandidateAgent.station_key.in_(keys)).all() if keys else []
-    agents = {agent.station_key: agent for agent in saved}
-    # Joining through the candidate ID keeps each candidate's roster private.
+    try:
+        with agent_assignments.connect(MASTER_REGISTER_DATABASE_URL) as conn:
+            saved=conn.execute("""SELECT * FROM candidate_agent_assignments
+                WHERE candidate_id=%s AND station_key=ANY(%s)""",(candidate.id,keys)).fetchall() if keys else []
+    except (RuntimeError, psycopg.Error):
+        app.logger.exception("Could not load candidate agent assignments")
+        return render_template("candidate_agents.html",error="Agent assignments are temporarily unavailable."),503
+    agents = {agent["station_key"]: agent for agent in saved}
     response = app.make_response((render_template(
         "candidate_agents.html", candidate=candidate, contest_title=title,
         stations=[(key, filtered[key]) for key in keys], agents=agents, errors=errors,
@@ -1434,19 +1425,29 @@ def authorized_candidate_agents():
     station_key = request.args.get("station", "")
     station = filtered.get(station_key) if all(selected.values()) else None
     if station:
-        assignments = (db.session.query(CandidateAgent, Candidate.full_name, Candidate.position,
-                                        Candidate.county, Candidate.constituency, Candidate.ward)
-                       .join(Candidate, Candidate.id==CandidateAgent.candidate_id)
-                       .filter(CandidateAgent.station_key==station_key, CandidateAgent.verified_at.isnot(None),
-                               Candidate.party_code==active_candidate_party_code(),
-                               Candidate.status=="active", Candidate.approval_status=="approved")
-                       .order_by(Candidate.position, Candidate.full_name).all())
+        try:
+            initialize_candidate_agent_store(MASTER_REGISTER_DATABASE_URL)
+            with agent_assignments.connect(MASTER_REGISTER_DATABASE_URL) as conn:
+                assignments=conn.execute("""SELECT a.* FROM candidate_agent_assignments a
+                  JOIN master_voters v ON v.national_id=a.national_id
+                  WHERE a.station_key=%s AND a.verified_at IS NOT NULL
+                    AND v.active AND v.membership_type='Election Official'""",(station_key,)).fetchall()
+        except (RuntimeError, psycopg.Error):
+            app.logger.exception("Authorized agent roster could not be loaded")
+            return render_template("candidate_agents.html", error="The authorized roster is temporarily unavailable.", admin_roster=True),503
+        ids=[agent["candidate_id"] for agent in assignments]
+        candidates = {row.id:row for row in
+            db.session.query(Candidate.id, Candidate.full_name, Candidate.position, Candidate.county,
+                             Candidate.constituency, Candidate.ward)
+            .filter(Candidate.id.in_(ids),Candidate.party_code==active_candidate_party_code(),
+                    Candidate.status=="active",Candidate.approval_status=="approved").all()} if ids else {}
         scopes = {key: scope for key, _label, scope in POSITIONS}
         labels = {key: label for key, label, _scope in POSITIONS}
-        for assignment in assignments:
-            agent = assignment[0]
-            if permitted_station(assignment, station, scopes.get(assignment.position)):
-                roster.append((labels[assignment.position], assignment.full_name, agent))
+        for agent in assignments:
+            candidate=candidates.get(agent["candidate_id"])
+            if candidate and permitted_station(candidate,station,scopes.get(candidate.position)):
+                roster.append((labels[candidate.position], candidate.full_name, agent))
+        roster.sort(key=lambda row:(row[0],row[1].casefold()))
     response = app.make_response(render_template(
         "candidate_agents.html", admin_roster=True, roster=roster, options=options, selected=selected,
         station=station, station_key=station_key,

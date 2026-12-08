@@ -95,7 +95,7 @@
             <button type="submit" name="action" value="verify" formnovalidate>Verify ID</button>
             <button type="submit" name="action" value="save">Save Agent</button>
             {% if agent %}<button type="submit" name="action" value="remove" class="agent-remove" formnovalidate
-              onclick="return confirm('Remove this agent’s authorization for this polling station?');">Remove</button>{% endif %}
+              onclick="return confirm('Release this agent so they can be assigned again?');">Release Agent</button>{% endif %}
           </div>
         </form>
         {% if verified_station==key %}<p class="agent-state" data-agent-confirmation role="status">ID verified against the voters register.</p>{% endif %}
