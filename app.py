@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.security import check_password_hash
 from pypdf import PdfReader
 from party_branding_client import get_brand, register_party_branding
+from agent_stations import permitted_station, polling_stations
 
 app=Flask(__name__)
 app.secret_key=os.getenv("FLASK_SECRET_KEY","candidate-portal-change-me")
@@ -205,6 +206,16 @@ class Candidate(db.Model):
     rejection_reason=db.Column(db.String(80))
     rejection_reasons=db.Column(db.Text)
     application_date=db.Column(db.String(40),index=True)
+
+class CandidateAgent(db.Model):
+    candidate_id = db.Column(db.Integer, db.ForeignKey("candidate.id"), primary_key=True)
+    station_key = db.Column(db.String(64), primary_key=True)
+    full_name = db.Column(db.String(180), nullable=False)
+    national_id = db.Column(db.String(8), nullable=False)
+    phone = db.Column(db.String(13), nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    __table_args__ = (db.Index("ix_candidate_agent_station", "station_key"),)
+
 
 class PortalState(db.Model):
     id=db.Column(db.Integer,primary_key=True)
@@ -1021,6 +1032,7 @@ def main_navigation_dashboard():
         {"group":"Registration & Lookup","title":"Membership Registration","description":"Register a new member or open an existing membership record.","url":service_url(VOTING_SYSTEM_BASE_URL,"membership"),"icon":"MEM"},
         {"group":"Registration & Lookup","title":"Official ODM Membership Registration","description":"Open the official ODM membership website to register through ODM Membership.","url":OFFICIAL_ODM_MEMBERSHIP_URL,"icon":"ODM","external":True},
         {"group":"Registration & Lookup","title":party_code+" Candidate Registration","description":"Start a candidate application or access an existing "+party_code+" application.","url":url_for(candidate_entry),"icon":"CAN"},
+        {"group":"Registration & Lookup","title":"Candidate Agents","description":"Assign one authorized agent per polling station in your contest area.","url":url_for("candidate_agents"),"icon":"AGT"},
         {"group":"Registration & Lookup","title":"Public Candidate Applicants","description":"View applicant names and photographs by party, area and position.","url":url_for("public_candidate_applicants"),"icon":"LIST"},
         {"group":"Polling Terminals","title":"ID to Serial Number Lookup","description":"Sign in to the polling-station lookup terminal and retrieve a voter serial number.","url":service_url(VOTING_SYSTEM_BASE_URL,"id-serial-lookup"),"icon":"ID"},
         {"group":"Registration & Lookup","title":"Membership / Polling Centre Lookup","description":"Use a National ID to find the voter's registered name and polling centre.","url":service_url(VOTING_SYSTEM_BASE_URL,"voter-polling-center-lookup"),"icon":"LOC"},
@@ -1192,7 +1204,7 @@ def candidate_access():
     session["candidate_national_id"]=national_id
     session["candidate_party_code"]=party_code
     session["candidate_member"]={k:(member.get(k,False) if k=="geography_verified" else str(member.get(k,"") or "")) for k in ("national_id","full_name","phone","date_of_birth","gender","email","membership_no","county","constituency","ward","polling_station","polling_station_code","geography_verified")}
-    return redirect(url_for("candidate_home"))
+    return redirect(url_for("candidate_agents" if request.args.get("next")=="agents" else "candidate_home"))
 
 @app.route("/candidate/register",methods=["GET","POST"])
 def candidate_register():
@@ -1245,6 +1257,163 @@ def uda_candidate_register():
 def candidate_logout():
     session.clear()
     return redirect(url_for("candidate_access"))
+
+AGENT_AREA_FIELDS = ("county", "constituency", "ward")
+AGENT_STATIONS_PER_PAGE = 40
+
+
+def editable_candidate_agent_scope(lock=False):
+    query = db.session.query(Candidate.id, Candidate.full_name, Candidate.position, Candidate.county,
+                             Candidate.constituency, Candidate.ward).filter_by(
+        national_id=candidate_session_national_id(), party_code=candidate_session_party_code(),
+        status="active", approval_status="approved",
+    )
+    if lock:
+        query = query.with_for_update()
+    return query.order_by(Candidate.id).first()
+
+
+def filter_agent_stations(stations):
+    remaining = stations
+    options = {}
+    selected = {}
+    for field in AGENT_AREA_FIELDS:
+        choices = {station["keys"][field]: station["labels"][field] for station in remaining.values()}
+        options[field] = sorted(choices.items(), key=lambda item: item[1].casefold())
+        value = request.args.get(field, "")
+        selected[field] = value if value in choices else ""
+        if selected[field]:
+            remaining = {key: row for key, row in remaining.items() if row["keys"][field]==value}
+    return remaining, options, selected
+
+
+@app.route("/candidate/agents", methods=["GET", "POST"])
+def candidate_agents():
+    if not candidate_logged_in():
+        if logged_in():
+            return redirect(url_for("authorized_candidate_agents"))
+        return redirect(url_for("candidate_access", next="agents"))
+    # A simultaneous administrator login never broadens a candidate's area.
+    if candidate_session_party_code()!=active_candidate_party_code():
+        return redirect(url_for("candidate_access", next="agents"))
+    candidate = editable_candidate_agent_scope(lock=request.method=="POST")
+    if candidate is None:
+        return render_template("candidate_agents.html", error="An active, approved candidate application is required."),403
+    try:
+        directory = polling_stations(COUNTY_MAIN)
+    except (OSError, ValueError, KeyError):
+        app.logger.exception("Candidate agent station directory unavailable")
+        return render_template("candidate_agents.html", error="The polling-station directory is temporarily unavailable."),503
+
+    position = next(((label, scope) for key, label, scope in POSITIONS if key==candidate.position), None)
+    if not position:
+        return render_template("candidate_agents.html", error="This application has no recognized contest area."),409
+    title, scope = position
+    stations = {key: row for key, row in directory.items() if permitted_station(candidate, row, scope)}
+    filtered, options, selected = filter_agent_stations(stations)
+    filtered = filtered if scope!="national" or selected["county"] else {}
+    ordered = sorted(filtered, key=lambda key: (
+        *(filtered[key]["labels"][field].casefold() for field in AGENT_AREA_FIELDS),
+        filtered[key]["name"].casefold(), key,
+    ))
+    total = len(ordered)
+    pages = max(1, (total + AGENT_STATIONS_PER_PAGE - 1)//AGENT_STATIONS_PER_PAGE)
+    page = max(1, min(request.args.get("page", 1, type=int), pages))
+    keys = ordered[(page - 1)*AGENT_STATIONS_PER_PAGE:page*AGENT_STATIONS_PER_PAGE]
+    token = session.get("candidate_agents_csrf") or secrets.token_urlsafe(32)
+    session["candidate_agents_csrf"] = token
+    message = session.pop("candidate_agents_message", "")
+    errors = {}
+    attempted = {}
+    if request.method=="POST":
+        if not hmac.compare_digest(request.form.get("csrf_token", "").encode(), token.encode()):
+            abort(403)
+        station_key = request.form.get("station_key", "")
+        if station_key not in stations:
+            abort(403)
+        if station_key not in keys:
+            abort(400, "Select the polling station through the filters before saving.")
+        action = request.form.get("action")
+        if action=="remove":
+            CandidateAgent.query.filter_by(candidate_id=candidate.id, station_key=station_key).delete()
+            session["candidate_agents_message"] = "Agent authorization removed."
+        elif action=="save":
+            name = " ".join(request.form.get("full_name", "").split())
+            national_id = request.form.get("national_id", "").strip()
+            phone = re.sub(r"[ +()-]", "", request.form.get("phone", ""))
+            if re.fullmatch(r"(?:0[17]|254[17])[0-9]{8}", phone):
+                phone = "0" + phone[-9:]
+            if not 2<=len(name)<=180 or not any(char.isalpha() for char in name):
+                errors[station_key] = "Enter the agent’s full name."
+            elif not re.fullmatch(r"[0-9]{7,8}", national_id):
+                errors[station_key] = "Enter a 7- or 8-digit National ID."
+            elif not re.fullmatch(r"0[17][0-9]{8}", phone):
+                errors[station_key] = "Enter a valid Kenyan mobile number."
+            attempted[station_key] = {"full_name": name, "national_id": national_id, "phone": phone}
+            if not errors:
+                db.session.execute(text("""INSERT INTO candidate_agent
+                    (candidate_id, station_key, full_name, national_id, phone, updated_at)
+                    VALUES (:candidate_id, :station_key, :full_name, :national_id, :phone, CURRENT_TIMESTAMP)
+                    ON CONFLICT (candidate_id, station_key) DO UPDATE SET
+                    full_name=EXCLUDED.full_name, national_id=EXCLUDED.national_id,
+                    phone=EXCLUDED.phone, updated_at=EXCLUDED.updated_at"""), {
+                    "candidate_id":candidate.id, "station_key":station_key, **attempted[station_key],
+                })
+                session["candidate_agents_message"] = "Authorized agent saved for " + stations[station_key]["name"] + "."
+        else:
+            abort(400)
+        if not errors:
+            db.session.commit()
+            return redirect(url_for("candidate_agents", page=page, **selected), code=303)
+
+    saved = CandidateAgent.query.filter(CandidateAgent.candidate_id==candidate.id,
+                                        CandidateAgent.station_key.in_(keys)).all() if keys else []
+    agents = {agent.station_key: agent for agent in saved}
+    # Joining through the candidate ID keeps each candidate's roster private.
+    response = app.make_response((render_template(
+        "candidate_agents.html", candidate=candidate, contest_title=title,
+        stations=[(key, filtered[key]) for key in keys], agents=agents, errors=errors,
+        attempted=attempted, options=options, selected=selected, total=total,
+        page=page, pages=pages, message=message, csrf_token=token, national=scope=="national",
+    ),400 if errors else 200))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.get("/admin/candidate-agents")
+def authorized_candidate_agents():
+    if not logged_in():
+        return redirect(url_for("login"))
+    try:
+        directory = polling_stations(COUNTY_MAIN)
+    except (OSError, ValueError, KeyError):
+        app.logger.exception("Authorized candidate agent directory unavailable")
+        return render_template("candidate_agents.html", error="The polling-station directory is temporarily unavailable.", admin_roster=True),503
+    filtered, options, selected = filter_agent_stations(directory)
+    roster = []
+    station_key = request.args.get("station", "")
+    station = filtered.get(station_key) if all(selected.values()) else None
+    if station:
+        assignments = (db.session.query(CandidateAgent, Candidate.full_name, Candidate.position,
+                                        Candidate.county, Candidate.constituency, Candidate.ward)
+                       .join(Candidate, Candidate.id==CandidateAgent.candidate_id)
+                       .filter(CandidateAgent.station_key==station_key, Candidate.party_code==active_candidate_party_code(),
+                               Candidate.status=="active", Candidate.approval_status=="approved")
+                       .order_by(Candidate.position, Candidate.full_name).all())
+        scopes = {key: scope for key, _label, scope in POSITIONS}
+        labels = {key: label for key, label, _scope in POSITIONS}
+        for assignment in assignments:
+            agent = assignment[0]
+            if permitted_station(assignment, station, scopes.get(assignment.position)):
+                roster.append((labels[assignment.position], assignment.full_name, agent))
+    response = app.make_response(render_template(
+        "candidate_agents.html", admin_roster=True, roster=roster, options=options, selected=selected,
+        station=station, station_key=station_key,
+        station_options=sorted(filtered.items(), key=lambda item: item[1]["name"].casefold()) if all(selected.values()) else [],
+    ))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
 
 @app.get("/candidate/my-application")
 def candidate_home():

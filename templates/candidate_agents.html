@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ 'Authorized Candidate Agents' if admin_roster else 'Candidate Agents' }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <style>
+    .agents-page{max-width:1100px;margin:24px auto;padding:0 16px}
+    .agent-filters,.agent-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;align-items:end}
+    .agent-filters label,.agent-form label{display:block;font-weight:700}
+    .agent-filters select,.agent-form input{width:100%;margin-top:4px}
+    .station-agent{padding:15px 0;border-top:1px solid #ccd2da}
+    .station-agent h2{font-size:1.15rem;margin:0 0 4px}
+    .agent-actions,.agent-pagination{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    .agent-pagination{margin-top:16px}
+    .agent-state{color:#17683c;font-weight:700}
+    .agent-table{overflow-x:auto}
+    .agent-table th,.agent-table td{text-align:left}
+    .agent-remove{background:#fff;color:#8b2119;border:1px solid #8b2119}
+    @media print{nav,.agent-filters,.agent-pagination{display:none}}
+  </style>
+</head>
+<body>
+<main class="agents-page card">
+  <nav class="portal-card-nav">
+    <a href="{{ url_for('main_navigation_dashboard') }}">Main Navigation Dashboard</a>
+    {% if admin_roster %}<a href="{{ url_for('dashboard') }}">Candidate Administration</a>{% else %}
+    <a href="{{ url_for('candidate_home') }}">My Application</a>{% endif %}
+  </nav>
+  {% if admin_roster %}
+    <h1>Authorized Candidate Agents</h1>
+    {% if not error %}<p>Select a polling station to check its authorized candidate agents against their National IDs.</p>{% endif %}
+  {% else %}
+    <h1>Candidate Agents</h1>
+    {% if candidate %}<p><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area.</p>{% endif %}
+  {% endif %}
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% else %}
+  {% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}
+  <form method="get" class="agent-filters" data-agent-filters>
+    {% for field in ('county', 'constituency', 'ward') %}
+    <label>{{ field|title }}
+      <select name="{{ field }}">
+        <option value="">All {{ 'constituencies' if field=='constituency' else field+'s' }}</option>
+        {% for key, label in options[field] %}
+        <option value="{{ key }}" {% if selected[field]==key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endfor %}
+    {% if admin_roster and station_options %}
+    <label>Polling station
+      <select name="station">
+        <option value="">Select polling station</option>
+        {% for key, location in station_options %}
+        <option value="{{ key }}" {% if key==station_key %}selected{% endif %}>{{ location.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <button type="submit">Apply Filters</button>
+  </form>
+  {% if admin_roster %}
+    {% if station %}
+    <h2>{{ station.name }}</h2>
+    <div class="agent-table"><table>
+      <thead><tr><th>Contest</th><th>Candidate</th><th>Agent name</th><th>National ID</th><th>Telephone</th></tr></thead>
+      <tbody>
+        {% for position, name, agent in roster %}
+        <tr><td>{{ position }}</td><td>{{ name }}</td><td>{{ agent.full_name }}</td><td>{{ agent.national_id }}</td><td>{{ agent.phone }}</td></tr>
+        {% else %}<tr><td colspan="5">No authorized candidate agents recorded.</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+    {% endif %}
+  {% elif national and not selected.county %}
+    <p>Select a county to load its polling stations.</p>
+  {% elif stations %}
+    <p>{{ total }} polling stations · Page {{ page }} of {{ pages }}</p>
+    {% for key, location in stations %}
+      {% set agent = agents.get(key) %}
+      {% set draft = attempted.get(key, agent) %}
+      <section class="station-agent">
+        <h2>{{ location.name }}</h2>
+        <p>{{ location.labels.ward }} · {{ location.labels.constituency }} · {{ location.labels.county }}
+        {% if agent %}<span class="agent-state"> · Authorized</span>{% endif %}</p>
+        {% if errors.get(key) %}<p class="error" role="alert">{{ errors[key] }}</p>{% endif %}
+        <form method="post" class="agent-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="station_key" value="{{ key }}">
+          <label>Agent’s full name<input name="full_name" value="{{ draft.full_name if draft else '' }}" maxlength="180" required></label>
+          <label>National ID<input name="national_id" value="{{ draft.national_id if draft else '' }}" inputmode="numeric" pattern="[0-9]{7,8}" maxlength="8" required></label>
+          <label>Telephone<input name="phone" type="tel" value="{{ draft.phone if draft else '' }}" maxlength="24" required></label>
+          <div class="agent-actions">
+            <button type="submit" name="action" value="save">Save Agent</button>
+            {% if agent %}<button type="submit" name="action" value="remove" class="agent-remove" formnovalidate
+              onclick="return confirm('Remove this agent’s authorization for this polling station?');">Remove</button>{% endif %}
+          </div>
+        </form>
+      </section>
+    {% endfor %}
+    {% if pages > 1 %}
+    <nav class="agent-pagination" aria-label="Polling station pages">
+      {% if page > 1 %}<a class="btn" href="{{ url_for('candidate_agents', page=page-1, **selected) }}">Previous page</a>{% endif %}
+      {% if page < pages %}<a class="btn" href="{{ url_for('candidate_agents', page=page+1, **selected) }}">Next page</a>{% endif %}
+    </nav>
+    {% endif %}
+  {% else %}
+    <p>No polling stations were found in this contest area. Ask an administrator to check the application’s electoral area.</p>
+  {% endif %}
+  {% endif %}
+</main>
+<script>
+const filters = document.querySelector("[data-agent-filters]");
+if (filters) {
+  const levels = ["county", "constituency", "ward", "station"];
+  levels.forEach((field, index) => {
+    filters.elements.namedItem(field)?.addEventListener("change", () => {
+      for (const lower of levels.slice(index + 1)) {
+        const select = filters.elements.namedItem(lower);
+        if (select) select.value = "";
+      }
+    });
+  });
+}
+</script>
+</body>
+</html>
