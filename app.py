@@ -1428,19 +1428,21 @@ def authorized_candidate_agents():
     filtered, options, selected = filter_agent_stations(directory)
     roster = []
     station_key = request.args.get("station", "")
-    station = filtered.get(station_key) if all(selected.values()) else None
-    if station:
+    station_options=sorted(filtered.items(), key=lambda item: item[1]["name"].casefold()) if all(selected.values()) else []
+    station = filtered.get(station_key) if station_options else None
+    selected_stations = {station_key: station} if station else filtered if not station_key else {}
+    if selected["county"] and selected_stations:
         try:
             initialize_candidate_agent_store(MASTER_REGISTER_DATABASE_URL)
             with agent_assignments.connect(MASTER_REGISTER_DATABASE_URL) as conn:
                 assignments=conn.execute("""SELECT a.* FROM candidate_agent_assignments a
                   JOIN master_voters v ON v.national_id=a.national_id
-                  WHERE a.station_key=%s AND a.verified_at IS NOT NULL
-                    AND v.active AND v.membership_type='Election Official'""",(station_key,)).fetchall()
+                  WHERE a.station_key=ANY(%s) AND a.verified_at IS NOT NULL
+                    AND v.active AND v.membership_type='Election Official'""",(list(selected_stations),)).fetchall()
         except (RuntimeError, psycopg.Error):
             app.logger.exception("Authorized agent roster could not be loaded")
             return render_template("candidate_agents.html", error="The authorized roster is temporarily unavailable.", admin_roster=True),503
-        ids=[agent["candidate_id"] for agent in assignments]
+        ids={agent["candidate_id"] for agent in assignments}
         candidates = {row.id:row for row in
             db.session.query(Candidate.id, Candidate.full_name, Candidate.position, Candidate.county,
                              Candidate.constituency, Candidate.ward)
@@ -1450,13 +1452,21 @@ def authorized_candidate_agents():
         labels = {key: label for key, label, _scope in POSITIONS}
         for agent in assignments:
             candidate=candidates.get(agent["candidate_id"])
-            if candidate and permitted_station(candidate,station,scopes.get(candidate.position)):
-                roster.append((labels[candidate.position], candidate.full_name, agent))
-        roster.sort(key=lambda row:(row[0],row[1].casefold()))
+            location=selected_stations[agent["station_key"]]
+            if candidate and permitted_station(candidate,location,scopes.get(candidate.position)):
+                roster.append((location, labels[candidate.position], candidate.full_name, agent))
+        roster.sort(key=lambda row: (
+            row[0]["labels"]["constituency"].casefold(),row[0]["labels"]["ward"].casefold(),
+            row[0]["name"].casefold(),row[1],row[2].casefold(),
+        ))
+    total=len(roster)
+    pages=max(1,(total+AGENT_STATIONS_PER_PAGE-1)//AGENT_STATIONS_PER_PAGE)
+    page=max(1,min(request.args.get("page",1,type=int),pages))
     response = app.make_response(render_template(
-        "candidate_agents.html", admin_roster=True, roster=roster, options=options, selected=selected,
-        station=station, station_key=station_key,
-        station_options=sorted(filtered.items(), key=lambda item: item[1]["name"].casefold()) if all(selected.values()) else [],
+        "candidate_agents.html", admin_roster=True,
+        roster=roster[(page-1)*AGENT_STATIONS_PER_PAGE:page*AGENT_STATIONS_PER_PAGE],
+        total=total,page=page,pages=pages,options=options,selected=selected,
+        station=station,station_key=station_key,station_options=station_options,
     ))
     response.headers["Cache-Control"] = "private, no-store"
     return response

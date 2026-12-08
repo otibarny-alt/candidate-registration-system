@@ -30,17 +30,17 @@
   </nav>
   {% if admin_roster %}
     <h1>Authorized Candidate Agents</h1>
-    {% if not error %}<p>Select a polling station to check its authorized candidate agents against their National IDs.</p>{% endif %}
+    {% if not error %}<p>Select a county to view its authorized candidate agents. Narrow the list by constituency, ward, or polling station.</p>{% endif %}
   {% else %}
     <h1>Candidate Agents</h1>
     {% if candidate %}<p><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area. Verify the agent’s National ID to fill in their registered name, The registered telephone number is read-only. If the register has no number, enter one and save it with the assignment.</p>{% endif %}
   {% endif %}
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% else %}
   {% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}
-  <form method="get" class="agent-filters" data-agent-filters>
+  <form method="get" class="agent-filters" data-agent-filters{% if admin_roster %} data-auto-filter{% endif %}>
     {% for field in ('county', 'constituency', 'ward') %}
     <label>{{ field|title }}
-      <select name="{{ field }}">
+      <select name="{{ field }}"{% if admin_roster and ((field=='constituency' and not selected.county) or (field=='ward' and not selected.constituency)) %} disabled{% endif %}>
         <option value="">All {{ 'constituencies' if field=='constituency' else field+'s' }}</option>
         {% for key, label in options[field] %}
         <option value="{{ key }}" {% if selected[field]==key %}selected{% endif %}>{{ label }}</option>
@@ -51,7 +51,7 @@
     {% if admin_roster and station_options %}
     <label>Polling station
       <select name="station">
-        <option value="">Select polling station</option>
+        <option value="">All polling stations</option>
         {% for key, location in station_options %}
         <option value="{{ key }}" {% if key==station_key %}selected{% endif %}>{{ location.name }}</option>
         {% endfor %}
@@ -61,16 +61,23 @@
     <button type="submit">Apply Filters</button>
   </form>
   {% if admin_roster %}
-    {% if station %}
-    <h2>{{ station.name }}</h2>
+    {% if selected.county %}
+    {% if station %}<h2>{{ station.name }}</h2>{% endif %}
+    <p>{{ total }} authorized agent{{ '' if total==1 else 's' }}{% if pages>1 %} · Page {{ page }} of {{ pages }}{% endif %}</p>
     <div class="agent-table"><table>
-      <thead><tr><th>Contest</th><th>Candidate</th><th>Agent name</th><th>National ID</th><th>Telephone</th></tr></thead>
+      <thead><tr><th>Polling station</th><th>Ward</th><th>Constituency</th><th>Contest</th><th>Candidate</th><th>Agent name</th><th>National ID</th><th>Telephone</th></tr></thead>
       <tbody>
-        {% for position, name, agent in roster %}
-        <tr><td>{{ position }}</td><td>{{ name }}</td><td>{{ agent.full_name }}</td><td>{{ agent.national_id }}</td><td>{{ agent.phone }}</td></tr>
-        {% else %}<tr><td colspan="5">No authorized candidate agents recorded.</td></tr>{% endfor %}
+        {% for location, position, name, agent in roster %}
+        <tr><td>{{ location.name }}</td><td>{{ location.labels.ward }}</td><td>{{ location.labels.constituency }}</td><td>{{ position }}</td><td>{{ name }}</td><td>{{ agent.full_name }}</td><td>{{ agent.national_id }}</td><td>{{ agent.phone }}</td></tr>
+        {% else %}<tr><td colspan="8">No authorized candidate agents found for these filters.</td></tr>{% endfor %}
       </tbody>
     </table></div>
+    {% if pages>1 %}
+    <nav class="agent-pagination" aria-label="Agent roster pages">
+      {% if page>1 %}<a class="btn" href="{{ url_for('authorized_candidate_agents', page=page-1, station=station_key, **selected) }}">Previous page</a>{% endif %}
+      {% if page<pages %}<a class="btn" href="{{ url_for('authorized_candidate_agents', page=page+1, station=station_key, **selected) }}">Next page</a>{% endif %}
+    </nav>
+    {% endif %}
     {% endif %}
   {% elif national and not selected.county %}
     <p>Select a county to load its polling stations.</p>
@@ -140,6 +147,7 @@ if (filters) {
         const select = filters.elements.namedItem(lower);
         if (select) select.value = "";
       }
+      if (filters.hasAttribute("data-auto-filter")) filters.requestSubmit();
     });
   });
 }
