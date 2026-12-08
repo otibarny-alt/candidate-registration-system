@@ -30,7 +30,7 @@
   </nav>
   {% if admin_roster %}
     <h1>Authorized Candidate Agents</h1>
-    {% if not error %}<p>Select a county to view its authorized candidate agents. Narrow the list by constituency, ward, or polling station.</p>{% endif %}
+    {% if not error %}<p>Select a county to view its authorized candidate agents. Narrow the list by constituency, ward, polling station, or contest position.</p>{% endif %}
   {% else %}
     <h1>Candidate Agents</h1>
     {% if candidate %}<p><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area. Verify the agent’s National ID to fill in their registered name, The registered telephone number is read-only. If the register has no number, enter one and save it with the assignment.</p>{% endif %}
@@ -48,12 +48,20 @@
       </select>
     </label>
     {% endfor %}
-    {% if admin_roster and station_options %}
+    {% if admin_roster %}
     <label>Polling station
-      <select name="station">
+      <select name="station"{% if not station_options %} disabled{% endif %}>
         <option value="">All polling stations</option>
         {% for key, location in station_options %}
-        <option value="{{ key }}" {% if key==station_key %}selected{% endif %}>{{ location.name }}</option>
+        <option value="{{ key }}" {% if key==station_key %}selected{% endif %}>{{ location.name }}{% if not selected.ward %} — {{ location.labels.ward }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Contest Position
+      <select name="position">
+        <option value="">All contest positions</option>
+        {% for key, title in contest_positions.items() %}
+        <option value="{{ key }}"{% if key==selected_position %} selected{% endif %}>{{ title }}</option>
         {% endfor %}
       </select>
     </label>
@@ -74,8 +82,8 @@
     </table></div>
     {% if pages>1 %}
     <nav class="agent-pagination" aria-label="Agent roster pages">
-      {% if page>1 %}<a class="btn" href="{{ url_for('authorized_candidate_agents', page=page-1, station=station_key, **selected) }}">Previous page</a>{% endif %}
-      {% if page<pages %}<a class="btn" href="{{ url_for('authorized_candidate_agents', page=page+1, station=station_key, **selected) }}">Next page</a>{% endif %}
+      {% if page>1 %}<a class="btn" href="{{ url_for('authorized_candidate_agents', page=page-1, station=station_key, position=selected_position, **selected) }}">Previous page</a>{% endif %}
+      {% if page<pages %}<a class="btn" href="{{ url_for('authorized_candidate_agents', page=page+1, station=station_key, position=selected_position, **selected) }}">Next page</a>{% endif %}
     </nav>
     {% endif %}
     {% endif %}
@@ -141,6 +149,7 @@ document.querySelectorAll(".agent-form").forEach(form => {
 const filters = document.querySelector("[data-agent-filters]");
 if (filters) {
   const levels = ["county", "constituency", "ward", "station"];
+  filters.elements.namedItem("position")?.addEventListener("change", () => filters.requestSubmit());
   levels.forEach((field, index) => {
     filters.elements.namedItem(field)?.addEventListener("change", () => {
       for (const lower of levels.slice(index + 1)) {
