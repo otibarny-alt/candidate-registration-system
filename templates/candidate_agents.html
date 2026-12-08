@@ -33,10 +33,18 @@
     {% if not error %}<p>Select a county to view its authorized candidate agents. Narrow the list by constituency, ward, polling station, or contest position.</p>{% endif %}
   {% else %}
     <h1>Candidate Agents</h1>
-    {% if candidate %}<p><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area. Verify the agent’s National ID to fill in their registered name, The registered telephone number is read-only. If the register has no number, enter one and save it with the assignment.</p>{% endif %}
+    {% if candidate %}<p><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area. Verify the agent’s National ID to fill in their registered name. The registered telephone number is read-only. If the register has no number, enter one and save it with the assignment.</p>{% endif %}
   {% endif %}
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% else %}
   {% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}
+  {% if candidate and not admin_roster %}
+  {% if report_error %}<p class="error" role="alert">{{ report_error }}</p>{% endif %}
+  <form method="post" action="{{ url_for('email_candidate_agent_report') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Email My Agent Report</button>
+    <p>The PDF covers your entire contest area and is sent to your registered email address.</p>
+  </form>
+  {% endif %}
   <form method="get" class="agent-filters" data-agent-filters{% if admin_roster %} data-auto-filter{% endif %}>
     {% for field in ('county', 'constituency', 'ward') %}
     <label>{{ field|title }}

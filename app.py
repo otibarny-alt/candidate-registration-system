@@ -18,6 +18,7 @@ from pypdf import PdfReader
 from party_branding_client import get_brand, register_party_branding
 from agent_stations import permitted_station, polling_stations
 import agent_assignments
+import agent_report
 
 app=Flask(__name__)
 app.secret_key=os.getenv("FLASK_SECRET_KEY","candidate-portal-change-me")
@@ -1276,7 +1277,7 @@ AGENT_STATIONS_PER_PAGE = 40
 
 def editable_candidate_agent_scope(lock=False):
     query = db.session.query(Candidate.id, Candidate.full_name, Candidate.position, Candidate.county,
-                             Candidate.constituency, Candidate.ward).filter_by(
+                             Candidate.constituency, Candidate.ward, Candidate.email).filter_by(
         national_id=candidate_session_national_id(), party_code=candidate_session_party_code(),
         status="active", approval_status="approved",
     )
@@ -1347,6 +1348,7 @@ def candidate_agents():
     token = session.get("candidate_agents_csrf") or secrets.token_urlsafe(32)
     session["candidate_agents_csrf"] = token
     message = session.pop("candidate_agents_message", "")
+    report_error = session.pop("candidate_agents_report_error", "")
     errors = {}
     attempted = {}
     verified_station = None
@@ -1410,10 +1412,53 @@ def candidate_agents():
         stations=[(key, filtered[key]) for key in keys], agents=agents, errors=errors,
         attempted=attempted, options=options, selected=selected, total=total,
         page=page, pages=pages, message=message, csrf_token=token, national=scope=="national",
-        verified_station=verified_station,
+        verified_station=verified_station, report_error=report_error,
     ),error_status if errors else 200))
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@app.post("/candidate/agents/email-report")
+def email_candidate_agent_report():
+    if not candidate_logged_in() or candidate_session_party_code()!=active_candidate_party_code():
+        return redirect(url_for("candidate_access",next="agents"))
+    token=str(session.get("candidate_agents_csrf") or "")
+    if not token or not hmac.compare_digest(request.form.get("csrf_token","").encode(),token.encode()):
+        abort(403)
+    candidate=editable_candidate_agent_scope()
+    if candidate is None:
+        abort(403)
+    recipient=str(candidate.email or (session.get("candidate_member") or {}).get("email") or "").strip()
+    if not re.fullmatch(r"[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+",recipient,flags=re.ASCII):
+        session["candidate_agents_report_error"]="No valid email address is recorded for your candidacy. Ask an administrator to check your email."
+        return redirect(url_for("candidate_agents"),code=303)
+    contest=next(((title,scope) for key,title,scope in POSITIONS if key==candidate.position),None)
+    if contest is None:
+        abort(409)
+    title,scope=contest
+    try:
+        stations={key: station for key,station in polling_stations(COUNTY_MAIN).items()
+                  if permitted_station(candidate,station,scope)}
+        if not stations:
+            raise RuntimeError("No polling stations were found for this contest area.")
+        initialize_candidate_agent_store(MASTER_REGISTER_DATABASE_URL)
+        with agent_assignments.connect(MASTER_REGISTER_DATABASE_URL) as conn:
+            agents=conn.execute("""SELECT a.station_key,a.full_name,a.national_id,a.phone,
+                        (a.verified_at IS NOT NULL AND COALESCE(v.active,FALSE)
+                         AND v.membership_type='Election Official') AS authorized
+                  FROM candidate_agent_assignments a
+                  LEFT JOIN master_voters v ON v.national_id=a.national_id
+                  WHERE a.candidate_id=%s""",(candidate.id,)).fetchall()
+        pdf=agent_report.build_pdf(candidate.full_name,title,stations,agents)
+        agent_report.email_pdf(recipient,pdf)
+    except RuntimeError as exc:
+        session["candidate_agents_report_error"]=str(exc)
+    except Exception:
+        app.logger.exception("Candidate agent report email failed")
+        session["candidate_agents_report_error"]="The agent report could not be emailed. Please try again."
+    else:
+        session["candidate_agents_message"]="The PDF report was emailed to your registered address."
+    return redirect(url_for("candidate_agents"),code=303)
 
 
 @app.get("/admin/candidate-agents")
