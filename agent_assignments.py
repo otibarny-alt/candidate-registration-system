@@ -12,6 +12,12 @@ ORDINARY = "Ordinary Member"
 OFFICIAL = "Election Official"
 
 
+class AgentPhoneRequired(ValueError):
+    def __init__(self, agent_name):
+        super().__init__("Enter a valid Kenyan mobile number.")
+        self.agent_name = agent_name
+
+
 @contextmanager
 def connect(database_url):
     if not database_url:
@@ -50,7 +56,7 @@ def registered_agent(conn, national_id, station, scope, *, lock=False):
         raise ValueError("Enter a 7- or 8-digit National ID.")
     suffix=" FOR UPDATE" if lock else ""
     voter=conn.execute("""SELECT national_id, full_name, first_name, middle_name, surname,
-                                county,constituency,ward,membership_type,active
+                                county,constituency,ward,membership_type,active,phone
                          FROM master_voters WHERE national_id=%s""" + suffix, (national_id,)).fetchone()
     if not voter or not voter["active"]:
         raise ValueError("This National ID was not found in the active master voters register.")
@@ -62,13 +68,13 @@ def registered_agent(conn, national_id, station, scope, *, lock=False):
         name=" ".join(str(voter[field] or "").strip() for field in ("first_name","middle_name","surname")).strip()
     if not name or len(name)>180:
         raise ValueError("The voter record has no usable full name. Ask an administrator to check the register.")
-    return name, voter["membership_type"]
+    return name, voter["membership_type"], voter["phone"] or ""
 
 
 def verify(conn, candidate_id, station_key, national_id, station, scope):
-    name, membership_type=registered_agent(conn, national_id, station, scope)
+    name, membership_type, phone=registered_agent(conn, national_id, station, scope)
     check_availability(conn, candidate_id, station_key, national_id, membership_type)
-    return name
+    return name, phone if phone.strip() else ""
 
 
 def check_availability(conn, candidate_id, station_key, national_id, membership_type):
@@ -99,8 +105,16 @@ def save(conn, candidate_id, station_key, national_id, phone, station, scope):
     conn.execute("SELECT pg_advisory_xact_lock(48122702)")
     prior=conn.execute("""SELECT national_id FROM candidate_agent_assignments
         WHERE candidate_id=%s AND station_key=%s""",(candidate_id,station_key)).fetchone()
-    name, membership_type=registered_agent(conn,national_id,station,scope,lock=True)
+    name, membership_type, registered_phone=registered_agent(conn,national_id,station,scope,lock=True)
     check_availability(conn,candidate_id,station_key,national_id,membership_type)
+    if registered_phone.strip():
+        phone=registered_phone
+    else:
+        phone=re.sub(r"[ +()-]", "", phone)
+        if re.fullmatch(r"254[17][0-9]{8}", phone):
+            phone="0"+phone[-9:]
+        if not re.fullmatch(r"0[17][0-9]{8}", phone):
+            raise AgentPhoneRequired(name)
     if prior and prior["national_id"]!=national_id:
         release(conn,candidate_id,station_key)
     conn.execute("""INSERT INTO candidate_agent_assignments

@@ -1361,10 +1361,9 @@ def candidate_agents():
             abort(400, "Select the polling station through the filters before saving.")
         action = request.form.get("action")
         national_id = request.form.get("national_id", "").strip()
-        phone = re.sub(r"[ +()-]", "", request.form.get("phone", ""))
-        if re.fullmatch(r"(?:0[17]|254[17])[0-9]{8}", phone):
-            phone = "0" + phone[-9:]
+        phone = request.form.get("phone", "").strip()[:24]
         name=""
+        registered_phone=""
         if action not in {"remove","verify","save"}:
             abort(400)
         try:
@@ -1372,12 +1371,14 @@ def candidate_agents():
                 if action=="remove":
                     agent_assignments.release(conn,candidate.id,station_key)
                 elif action=="verify":
-                    name=agent_assignments.verify(conn,candidate.id,station_key,national_id,stations[station_key],scope)
+                    name,registered_phone=agent_assignments.verify(conn,candidate.id,station_key,national_id,stations[station_key],scope)
                     verified_station=station_key
                 else:
-                    if not re.fullmatch(r"0[17][0-9]{8}", phone):
-                        raise ValueError("Enter a valid Kenyan mobile number.")
                     agent_assignments.save(conn,candidate.id,station_key,national_id,phone,stations[station_key],scope)
+        except agent_assignments.AgentPhoneRequired as exc:
+            name=exc.agent_name
+            verified_station=station_key
+            errors[station_key]=str(exc)
         except ValueError as exc:
             errors[station_key]=str(exc)
         except psycopg.errors.UniqueViolation:
@@ -1386,7 +1387,8 @@ def candidate_agents():
             app.logger.exception("Candidate agent assignment could not be verified or changed")
             errors[station_key]="The master voters register is temporarily unavailable. Please try again."
             error_status=503
-        attempted[station_key] = {"full_name": name, "national_id": national_id, "phone": phone}
+        attempted[station_key] = {"full_name": name, "national_id": national_id,
+                                  "phone": registered_phone or phone, "registered_phone": registered_phone}
         if action!="verify" and not errors:
             session["candidate_agents_message"] = ("Agent released." if action=="remove" else
                 "Authorized agent saved for " + stations[station_key]["name"] + ".")
@@ -1394,8 +1396,11 @@ def candidate_agents():
 
     try:
         with agent_assignments.connect(MASTER_REGISTER_DATABASE_URL) as conn:
-            saved=conn.execute("""SELECT * FROM candidate_agent_assignments
-                WHERE candidate_id=%s AND station_key=ANY(%s)""",(candidate.id,keys)).fetchall() if keys else []
+            saved=conn.execute("""SELECT a.*, CASE WHEN COALESCE(v.phone,'') ~ '^[[:space:]]*$'
+                      THEN '' ELSE v.phone END AS registered_phone
+                FROM candidate_agent_assignments a
+                LEFT JOIN master_voters v ON v.national_id=a.national_id AND v.active
+                WHERE a.candidate_id=%s AND a.station_key=ANY(%s)""",(candidate.id,keys)).fetchall() if keys else []
     except (RuntimeError, psycopg.Error):
         app.logger.exception("Could not load candidate agent assignments")
         return render_template("candidate_agents.html",error="Agent assignments are temporarily unavailable."),503
