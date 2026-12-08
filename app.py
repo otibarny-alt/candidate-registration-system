@@ -2,6 +2,7 @@
 # V1.32: candidate photos may use a plain background of any colour.
 import os, csv, re, uuid, base64, hmac, time, json, secrets
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from io import BytesIO, StringIO
 import requests
 import cv2
@@ -214,6 +215,7 @@ class CandidateAgent(db.Model):
     national_id = db.Column(db.String(8), nullable=False)
     phone = db.Column(db.String(13), nullable=False)
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    verified_at = db.Column(db.DateTime(timezone=True))
     __table_args__ = (db.Index("ix_candidate_agent_station", "station_key"),)
 
 
@@ -226,6 +228,10 @@ class PortalState(db.Model):
 
 with app.app_context():
     db.create_all()
+    agent_columns={column["name"] for column in inspect(db.engine).get_columns("candidate_agent")}
+    if "verified_at" not in agent_columns:
+        add_column="ADD COLUMN IF NOT EXISTS" if db.engine.dialect.name=="postgresql" else "ADD COLUMN"
+        db.session.execute(text(f"ALTER TABLE candidate_agent {add_column} verified_at TIMESTAMP"))
     # create_all() does not add columns to an existing Render PostgreSQL table.
     # Apply this small, backwards-compatible migration during deployment.
     candidate_columns={column["name"] for column in inspect(db.engine).get_columns("candidate")}
@@ -864,7 +870,7 @@ def _membership_from_csv(national_id):
         **geography,
     }
 
-def _membership_from_master_register(national_id):
+def _membership_from_master_register(national_id, *, include_inactive=False):
     """Read the authoritative voter record imported into PostgreSQL."""
     if not MASTER_REGISTER_DATABASE_URL:
         raise RuntimeError("MASTER_REGISTER_DATABASE_URL is not configured in Render.")
@@ -880,12 +886,14 @@ def _membership_from_master_register(national_id):
         with conn.cursor() as cur:
             cur.execute("""SELECT national_id,party_membership_number,first_name,middle_name,
                                   surname,full_name,phone,date_of_birth,gender,county,constituency,ward,
-                                  polling_station,polling_station_code
+                                  polling_station,polling_station_code,active
                            FROM master_voters
-                           WHERE active AND national_id=%s LIMIT 1""",(normalized,))
+                           WHERE national_id=%s AND (active OR %s) LIMIT 1""",(normalized,include_inactive))
             row=cur.fetchone()
     if not row:
         return None
+    if include_inactive and not row["active"]:
+        return {"active":False}
     full_name=str(row.get("full_name") or "").strip() or " ".join(
         str(row.get(key) or "").strip()
         for key in ("first_name","middle_name","surname")
@@ -912,17 +920,17 @@ def _membership_from_master_register(national_id):
         "membership_source":"postgresql_master_voters",
     }
 
-def lookup_membership(national_id):
+def lookup_membership(national_id, *, reject_inactive=False):
     """Use master_voters first, then retain eligible pre-migration Kobo members."""
     if MASTER_REGISTER_DATABASE_URL:
         try:
-            member=_membership_from_master_register(national_id)
+            member=_membership_from_master_register(national_id, include_inactive=reject_inactive)
         except Exception as exc:
-            if MASTER_REGISTER_STRICT:
+            if MASTER_REGISTER_STRICT or reject_inactive:
                 raise RuntimeError("Unable to contact the new master voters register. Please try again.") from exc
             member=None
         if member:
-            return member
+            return None if member.get("active") is False else member
     elif MASTER_REGISTER_STRICT:
         raise RuntimeError("MASTER_REGISTER_DATABASE_URL is not configured in Render.")
     live_error=None
@@ -1289,6 +1297,28 @@ def filter_agent_stations(stations):
     return remaining, options, selected
 
 
+def verify_candidate_agent(national_id, station, scope):
+    if not re.fullmatch(r"[0-9]{7,8}", national_id):
+        raise ValueError("Enter a 7- or 8-digit National ID.")
+    try:
+        member=lookup_membership(national_id, reject_inactive=True)
+    except Exception as exc:
+        app.logger.warning("Agent voters-register lookup unavailable (%s)", type(exc).__name__)
+        raise RuntimeError("The voters register is temporarily unavailable. Try again.") from exc
+    if not member or str(member.get("national_id") or "").strip()!=national_id:
+        raise ValueError("This National ID was not found in the voters register.")
+    # A national contest can appoint agents across counties, with each agent
+    # drawn from the county of the polling station they will attend.
+    agent_scope="county" if scope=="national" else scope
+    voter=SimpleNamespace(**{field:member.get(field) for field in AGENT_AREA_FIELDS})
+    if not permitted_station(voter, station, agent_scope):
+        raise ValueError(f"The agent must be registered in the same {agent_scope}: {station['labels'][agent_scope]}.")
+    name=" ".join(str(member.get("full_name") or "").split())
+    if not name or len(name)>180:
+        raise ValueError("The voter record has no usable full name. Ask an administrator to check the register.")
+    return name
+
+
 @app.route("/candidate/agents", methods=["GET", "POST"])
 def candidate_agents():
     if not candidate_logged_in():
@@ -1298,7 +1328,7 @@ def candidate_agents():
     # A simultaneous administrator login never broadens a candidate's area.
     if candidate_session_party_code()!=active_candidate_party_code():
         return redirect(url_for("candidate_access", next="agents"))
-    candidate = editable_candidate_agent_scope(lock=request.method=="POST")
+    candidate = editable_candidate_agent_scope(lock=request.method=="POST" and request.form.get("action")!="verify")
     if candidate is None:
         return render_template("candidate_agents.html", error="An active, approved candidate application is required."),403
     try:
@@ -1327,6 +1357,8 @@ def candidate_agents():
     message = session.pop("candidate_agents_message", "")
     errors = {}
     attempted = {}
+    verified_station = None
+    error_status = 400
     if request.method=="POST":
         if not hmac.compare_digest(request.form.get("csrf_token", "").encode(), token.encode()):
             abort(403)
@@ -1339,32 +1371,37 @@ def candidate_agents():
         if action=="remove":
             CandidateAgent.query.filter_by(candidate_id=candidate.id, station_key=station_key).delete()
             session["candidate_agents_message"] = "Agent authorization removed."
-        elif action=="save":
-            name = " ".join(request.form.get("full_name", "").split())
+        elif action in {"verify","save"}:
             national_id = request.form.get("national_id", "").strip()
             phone = re.sub(r"[ +()-]", "", request.form.get("phone", ""))
             if re.fullmatch(r"(?:0[17]|254[17])[0-9]{8}", phone):
                 phone = "0" + phone[-9:]
-            if not 2<=len(name)<=180 or not any(char.isalpha() for char in name):
-                errors[station_key] = "Enter the agent’s full name."
-            elif not re.fullmatch(r"[0-9]{7,8}", national_id):
-                errors[station_key] = "Enter a 7- or 8-digit National ID."
-            elif not re.fullmatch(r"0[17][0-9]{8}", phone):
-                errors[station_key] = "Enter a valid Kenyan mobile number."
+            name = ""
+            try:
+                name = verify_candidate_agent(national_id, stations[station_key], scope)
+                verified_station = station_key
+            except ValueError as exc:
+                errors[station_key] = str(exc)
+            except RuntimeError as exc:
+                errors[station_key] = str(exc)
+                error_status = 503
             attempted[station_key] = {"full_name": name, "national_id": national_id, "phone": phone}
-            if not errors:
-                db.session.execute(text("""INSERT INTO candidate_agent
-                    (candidate_id, station_key, full_name, national_id, phone, updated_at)
-                    VALUES (:candidate_id, :station_key, :full_name, :national_id, :phone, CURRENT_TIMESTAMP)
-                    ON CONFLICT (candidate_id, station_key) DO UPDATE SET
-                    full_name=EXCLUDED.full_name, national_id=EXCLUDED.national_id,
-                    phone=EXCLUDED.phone, updated_at=EXCLUDED.updated_at"""), {
-                    "candidate_id":candidate.id, "station_key":station_key, **attempted[station_key],
-                })
-                session["candidate_agents_message"] = "Authorized agent saved for " + stations[station_key]["name"] + "."
+            if action=="save" and not errors:
+                if not re.fullmatch(r"0[17][0-9]{8}", phone):
+                    errors[station_key] = "Enter a valid Kenyan mobile number."
+                else:
+                    db.session.execute(text("""INSERT INTO candidate_agent
+                        (candidate_id, station_key, full_name, national_id, phone, updated_at, verified_at)
+                        VALUES (:candidate_id, :station_key, :full_name, :national_id, :phone, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                        ON CONFLICT (candidate_id, station_key) DO UPDATE SET
+                        full_name=EXCLUDED.full_name, national_id=EXCLUDED.national_id,
+                        phone=EXCLUDED.phone, updated_at=EXCLUDED.updated_at, verified_at=EXCLUDED.verified_at"""), {
+                        "candidate_id":candidate.id, "station_key":station_key, **attempted[station_key],
+                    })
+                    session["candidate_agents_message"] = "Authorized agent saved for " + stations[station_key]["name"] + "."
         else:
             abort(400)
-        if not errors:
+        if action!="verify" and not errors:
             db.session.commit()
             return redirect(url_for("candidate_agents", page=page, **selected), code=303)
 
@@ -1377,7 +1414,8 @@ def candidate_agents():
         stations=[(key, filtered[key]) for key in keys], agents=agents, errors=errors,
         attempted=attempted, options=options, selected=selected, total=total,
         page=page, pages=pages, message=message, csrf_token=token, national=scope=="national",
-    ),400 if errors else 200))
+        verified_station=verified_station,
+    ),error_status if errors else 200))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -1399,7 +1437,8 @@ def authorized_candidate_agents():
         assignments = (db.session.query(CandidateAgent, Candidate.full_name, Candidate.position,
                                         Candidate.county, Candidate.constituency, Candidate.ward)
                        .join(Candidate, Candidate.id==CandidateAgent.candidate_id)
-                       .filter(CandidateAgent.station_key==station_key, Candidate.party_code==active_candidate_party_code(),
+                       .filter(CandidateAgent.station_key==station_key, CandidateAgent.verified_at.isnot(None),
+                               Candidate.party_code==active_candidate_party_code(),
                                Candidate.status=="active", Candidate.approval_status=="approved")
                        .order_by(Candidate.position, Candidate.full_name).all())
         scopes = {key: scope for key, _label, scope in POSITIONS}
