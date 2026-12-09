@@ -16,7 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.security import check_password_hash
 from pypdf import PdfReader
 from party_branding_client import get_brand, register_party_branding
-from agent_stations import permitted_station, polling_stations
+from agent_stations import area_key, permitted_station, polling_stations
 import agent_assignments
 import agent_report
 
@@ -2014,6 +2014,57 @@ def candidate_document(candidate_id,document_key):
         content_type="application/pdf",
         headers={"Content-Disposition":f'inline; filename="{filename}"',"X-Content-Type-Options":"nosniff"}
     )
+
+@app.get("/api/internal/station-agents")
+def api_internal_station_agents():
+    """Return authorized agent assignments for a station to the voting service."""
+    expected = "Bearer " + CANDIDATE_ELIGIBILITY_TOKEN
+    supplied = request.headers.get("Authorization", "")
+    if not CANDIDATE_ELIGIBILITY_TOKEN or not hmac.compare_digest(supplied.encode(), expected.encode()):
+        abort(403)
+
+    geography = {field: area_key(request.args.get(field))
+                 for field in ("county", "constituency", "ward")}
+    station_name = area_key(request.args.get("poll_station"))
+    party_code = request.args.get("party_code", "").upper()
+    if not all(geography.values()) or not station_name or party_code not in {"ODM", "UDA"}:
+        abort(400)
+
+    try:
+        matches = [(key, station) for key, station in polling_stations(COUNTY_MAIN).items()
+                   if station_name in {area_key(station[field])
+                                       for field in ("name", "source_name", "source_label")}
+                   and all(value in {station["keys"][field], area_key(station["labels"][field])}
+                           for field, value in geography.items())]
+        if len(matches) > 1:
+            station_code = request.args.get("poll_station_code", "").strip()
+            matches = [(key, station) for key, station in matches if station_code == station["code"]]
+        if len(matches) != 1:
+            return jsonify(ok=False, error="Polling station could not be identified uniquely."), 409
+        station_key, station = matches[0]
+        with agent_assignments.connect(MASTER_REGISTER_DATABASE_URL) as conn:
+            if conn.execute("SELECT to_regclass('candidate_agent_assignments') AS roster").fetchone()["roster"]:
+                agents = conn.execute("""SELECT a.candidate_id, a.full_name, a.national_id, a.phone
+                    FROM candidate_agent_assignments a
+                    JOIN master_voters v ON v.national_id = a.national_id
+                    WHERE a.station_key = %s AND a.verified_at IS NOT NULL
+                      AND v.active AND v.membership_type = 'Election Official'""",
+                    (station_key,)).fetchall()
+            else:
+                agents = []
+        candidates = Candidate.query.filter_by(party_code=party_code, status="active").filter(
+            Candidate.id.in_([agent["candidate_id"] for agent in agents])
+        ).all() if agents else []
+        public_ids = {candidate.id: candidate.candidate_id for candidate in candidates
+                      if permitted_station(candidate, station, position_scope(candidate.position))}
+        roster = {public_ids[agent["candidate_id"]]: {
+            field: agent[field] for field in ("full_name", "national_id", "phone")
+        } for agent in agents if agent["candidate_id"] in public_ids}
+    except (OSError, ValueError, RuntimeError, psycopg.Error):
+        app.logger.exception("Could not load authorized polling-station agents")
+        return jsonify(ok=False, error="Agent roster temporarily unavailable."), 503
+    return jsonify(ok=True, agents=roster), 200, {"Cache-Control": "private, no-store"}
+
 
 @app.get("/api/candidates")
 def api_candidates():

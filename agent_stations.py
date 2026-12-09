@@ -53,6 +53,7 @@ def _polling_stations(path, version):
             identity = (*keys.values(), area_key(record["name"]))
             stations.append((identity, {
                 "keys": keys, "labels": labels, "name": record["label"] or record["name"],
+                "source_name": record["name"], "source_label": record["label"],
                 "code": str(record["poll_station_code"] or "").strip(),
             }))
 
