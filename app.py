@@ -1081,9 +1081,9 @@ def main_navigation_dashboard():
     services=[
         {"group":"Registration & Lookup","title":"Membership Registration","description":"Register a new member or open an existing membership record.","url":service_url(VOTING_SYSTEM_BASE_URL,"membership"),"icon":"MEM"},
         {"group":"Registration & Lookup","title":"Official ODM Membership Registration","description":"Open the official ODM membership website to register through ODM Membership.","url":OFFICIAL_ODM_MEMBERSHIP_URL,"icon":"ODM","external":True},
-        {"group":"Registration & Lookup","title":party_code+" Candidate Registration","description":"Start a candidate application or access an existing "+party_code+" application.","url":url_for(candidate_entry),"icon":"CAN"},
-        {"group":"Registration & Lookup","title":"Candidate Agents","description":"Assign one authorized agent per polling station in your contest area.","url":url_for("candidate_agents"),"icon":"AGT"},
-        {"group":"Registration & Lookup","title":"Public Candidate Applicants","description":"View applicant names and photographs by party, area and position.","url":url_for("public_candidate_applicants"),"icon":"LIST"},
+        {"group":"Registration & Lookup","title":party_code+" Aspirant Registration","description":"Start an aspirant application or access an existing "+party_code+" application.","url":url_for(candidate_entry),"icon":"ASP"},
+        {"group":"Registration & Lookup","title":"Aspirant Agents","description":"Assign one authorized agent per polling station in your contest area.","url":url_for("candidate_agents"),"icon":"AGT"},
+        {"group":"Registration & Lookup","title":"Public Aspirants","description":"View aspirant names and photographs by area and position.","url":url_for("public_candidate_applicants"),"icon":"LIST"},
         {"group":"Polling Terminals","title":"ID to Serial Number Lookup","description":"Sign in to the polling-station lookup terminal and retrieve a voter serial number.","url":service_url(VOTING_SYSTEM_BASE_URL,"id-serial-lookup"),"icon":"ID"},
         {"group":"Registration & Lookup","title":"Membership / Polling Centre Lookup","description":"Use a National ID to find the voter's registered name and polling centre.","url":service_url(VOTING_SYSTEM_BASE_URL,"voter-polling-center-lookup"),"icon":"LOC"},
         {"group":"Polling Terminals","title":"Entrance Verification Terminal","description":"Log in to verify voters before they proceed to vote.","url":service_url(VERIFICATION_SYSTEM_BASE_URL,"login"),"icon":"VER"},

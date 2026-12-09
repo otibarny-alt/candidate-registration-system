@@ -170,7 +170,8 @@ def register_party_branding(app):
                 '<style id="party-brand-theme">:root{--party-primary:' + brand["primary"]
                 + ';--party-secondary:' + brand["secondary"] + ';--party-accent:' + brand["accent"]
                 + '}button,.btn,.button{border-color:var(--party-primary)!important}</style>'
-                + "<script id=\"party-brand-text\">(()=>{const clean=v=>v.replace(/Orange Democratic Movement/gi,'Party').replace(/\\bODM\\b/gi,'Party');const apply=()=>{document.title=clean(document.title);const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(['SCRIPT','STYLE','TEXTAREA','OPTION'].includes(n.parentElement?.tagName))continue;n.nodeValue=clean(n.nodeValue)}};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply);else apply();})();</script>"
+                + ("" if request.endpoint == "main_navigation_dashboard" else
+                   "<script id=\"party-brand-text\">(()=>{const clean=v=>v.replace(/Orange Democratic Movement/gi,'Party').replace(/\\bODM\\b/gi,'Party');const apply=()=>{document.title=clean(document.title);const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(['SCRIPT','STYLE','TEXTAREA','OPTION'].includes(n.parentElement?.tagName))continue;n.nodeValue=clean(n.nodeValue)}};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply);else apply();})();</script>")
                 + polling_script
             )
             html = html.replace("</head>", addon + "</head>")

@@ -13,6 +13,7 @@
   .nav-hero img { max-width: 100%; max-height: 96px; object-fit: contain; }
   .nav-hero h1 { margin: 8px 0; font-size: 2rem; line-height: 1.15; }
   .nav-hero p { margin: 0; color: #475569; line-height: 1.45; }
+  .nav-hero .nav-election { font-weight: 800; color: #863800; }
   .nav-download-row { margin: 16px 0; text-align: center; }
   .nav-download {
    display: inline-block; padding: 12px 18px; border-radius: 9px;
@@ -91,7 +92,12 @@
 </head>
 <body>
 <main class="nav-shell">
- <header class="nav-hero"><img class="candidate-portal-banner" src="{{ party_brand.header_url or url_for('static',filename='odm_orange_voting_banner.png') }}" alt="{{ party_brand.abbreviation }} 2027 Party Primaries Voting System"><h1>Main Navigation Dashboard</h1><p>Select a section, then choose the service to open.</p></header>
+ <header class="nav-hero">{% if party_brand.code == 'UDA' %}
+  <img class="candidate-portal-banner" src="{{ party_brand.header_url or url_for('static',filename='brand_uda_header.png') }}" alt="UDA 2027 Primaries Voting System">
+ {% else %}
+  <img src="{{ url_for('static',filename='odm_navigation_header.png') }}" alt="Orange Democratic Movement and National Elections Coordinating Committee">
+  <p class="nav-election">2027 ODM Primaries Voting System</p>
+ {% endif %}<h1>Main Navigation Dashboard</h1><p>Select a section, then choose the service to open.</p></header>
  <p class="nav-download-row"><a class="nav-download" href="{{ url_for('download_android_app') }}">Download ODM Android App</a></p>
  <div class="nav-accordions">
  {% for group_name,items in groups %}
