@@ -2,6 +2,7 @@
 # V1.32: candidate photos may use a plain background of any colour.
 import os, csv, re, uuid, base64, hmac, time, json, secrets
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from functools import lru_cache
 from io import BytesIO, StringIO
 import requests
@@ -149,6 +150,17 @@ POSITIONS=[
  ("mna","MNA","constituency"),
  ("mca","MCA","ward"),
 ]
+
+ODM_NOMINATION_FEES={
+    "president": 1_000_000,
+    "deputy_president": 500_000,
+    "governor": 500_000,
+    "deputy_governor": 250_000,
+    "senator": 250_000,
+    "woman_rep": 250_000,
+    "mna": 250_000,
+    "mca": 50_000,
+}
 
 PDF_DOCUMENTS=[
  ("id_copy","Copy of ID"),
@@ -1063,6 +1075,10 @@ def render_candidate_form_page(candidate=None, **context):
         verified_member=verified_member,
         list_locked=candidate_list_is_final(),
         pdf_documents=PDF_DOCUMENTS,
+        nomination_fees=ODM_NOMINATION_FEES if normalized_party_code(
+            candidate.party_code if candidate else candidate_session_party_code()
+        )=="ODM" else {},
+        nomination_fee_date=datetime.now(ZoneInfo("Africa/Nairobi")).date().isoformat(),
         governor_pdf_document=GOVERNOR_PDF_DOCUMENT,
         plwd_pdf_document=PLWD_PDF_DOCUMENT,
         public_officer_pdf_document=PUBLIC_OFFICER_PDF_DOCUMENT,

@@ -208,6 +208,21 @@
     <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=field)}}">Saved PDF · View</a>
     {% endif %}
   </div>
+  {% if field=='summarized_cv' and nomination_fees %}
+  <section id="nomination-fee" aria-labelledby="nomination-fee-heading"
+           data-fees='{{ nomination_fees|tojson }}' data-date="{{ nomination_fee_date }}">
+    <h3 id="nomination-fee-heading">Nomination Fee Payable</h3>
+    <output id="nomination-fee-amount" aria-live="polite">Select a position and answer the disability question to see your fee.</output>
+    <p id="nomination-fee-category"></p>
+  </section>
+  <style>
+    #nomination-fee { margin: 1.15rem 0; padding: .9rem 1rem; border: 1px solid #c87300; border-left: 5px solid #c87300; border-radius: 8px; background: #fff6e9; color: #222; }
+    #nomination-fee h3 { margin: 0 0 .4rem; font-size: 1.08rem; }
+    #nomination-fee output { display: block; font-weight: 800; font-size: 1.25rem; }
+    #nomination-fee p { margin: .4rem 0 0; }
+    #nomination-fee p:empty { display: none; }
+  </style>
+  {% endif %}
   {% endfor %}
   {% set academic_field=governor_pdf_document[0] %}
   {% set academic_label=governor_pdf_document[1] %}
@@ -316,12 +331,58 @@ const emailField=document.getElementById('email');
 const membershipField=document.getElementById('membership_no');
 const candidateForm=document.getElementById('candidateForm');
 
+function nominationAge(rawDate, today){
+  const date=rawDate.trim();
+  const iso=/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T ])/.exec(date);
+  const local=/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(date);
+  if(!iso && !local)return null;
+  const [year,month,day]=(iso ? iso.slice(1) : [local[3],local[2],local[1]]).map(Number);
+  const birthday=new Date(Date.UTC(year,month-1,day));
+  if(birthday.getUTCFullYear()!==year || birthday.getUTCMonth()!==month-1 || birthday.getUTCDate()!==day)return null;
+  const [currentYear,currentMonth,currentDay]=today.split('-').map(Number);
+  const birthdayPending=currentMonth<month || (currentMonth===month && currentDay<day);
+  return currentYear-year-Number(birthdayPending);
+}
+
+function updateNominationFee(){
+  const panel=document.getElementById('nomination-fee');
+  if(!panel)return;
+  const result=document.getElementById('nomination-fee-amount');
+  const category=document.getElementById('nomination-fee-category');
+  const baseFee=JSON.parse(panel.dataset.fees)[position.value];
+  const gender=({m:'Male',male:'Male',f:'Female',female:'Female'})[genderField.value.trim().toLowerCase()];
+  const age=nominationAge(dateOfBirthField.value,panel.dataset.date);
+  const disability=plwdAnswer.value;
+  category.textContent='';
+  if(!Number.isFinite(baseFee)){
+    result.textContent='Select a position to see your fee.';
+  }else if(!memberVerified || !gender || age===null || age<18){
+    result.textContent='Fee unavailable until gender and an eligible date of birth are verified in the voters register.';
+  }else if(position.value==='woman_rep' && gender==='Male'){
+    result.textContent='Not applicable for this category.';
+  }else if(disability!=='yes' && disability!=='no'){
+    result.textContent='Answer the disability question to see your fee.';
+  }else{
+    const fullRate=gender==='Male' && age>=35 && disability==='no';
+    const fee=fullRate ? baseFee : baseFee/2;
+    result.textContent='KSh '+fee.toLocaleString('en-KE');
+    category.textContent=[gender,age>=35?'35+':'18–34',disability==='yes'?'Disability declared':'No disability declared'].join(' · ');
+  }
+}
+
+position.addEventListener('change',updateNominationFee);
+plwdAnswer.addEventListener('change',updateNominationFee);
+updateNominationFee();
+
 function clearMemberFields(){
   fullName.value='';
   phoneField.value='';
   emailField.value='';
   membershipField.value='';
+  dateOfBirthField.value='';
+  genderField.value='';
   memberVerified=false;
+  updateNominationFee();
 }
 
 async function lookupMember(){
@@ -366,6 +427,7 @@ async function lookupMember(){
     emailField.value=m.email||'';
     membershipField.value=m.membership_no||'';
     memberVerified=true;
+    updateNominationFee();
     lookupStatus.className='lookup-status lookup-success';
     lookupStatus.textContent='✓ Registered member found. Candidate registration may continue.';
   }catch(e){
