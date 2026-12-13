@@ -208,21 +208,6 @@
     <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=field)}}">Saved PDF · View</a>
     {% endif %}
   </div>
-  {% if field=='summarized_cv' and nomination_fees %}
-  <section id="nomination-fee" aria-labelledby="nomination-fee-heading"
-           data-fees='{{ nomination_fees|tojson }}' data-date="{{ nomination_fee_date }}">
-    <h3 id="nomination-fee-heading">Nomination Fee Payable</h3>
-    <output id="nomination-fee-amount" aria-live="polite">Select a position and answer the disability question to see your fee.</output>
-    <p id="nomination-fee-category"></p>
-  </section>
-  <style>
-    #nomination-fee { margin: 1.15rem 0; padding: .9rem 1rem; border: 1px solid #c87300; border-left: 5px solid #c87300; border-radius: 8px; background: #fff6e9; color: #222; }
-    #nomination-fee h3 { margin: 0 0 .4rem; font-size: 1.08rem; }
-    #nomination-fee output { display: block; font-weight: 800; font-size: 1.25rem; }
-    #nomination-fee p { margin: .4rem 0 0; }
-    #nomination-fee p:empty { display: none; }
-  </style>
-  {% endif %}
   {% endfor %}
   {% set academic_field=governor_pdf_document[0] %}
   {% set academic_label=governor_pdf_document[1] %}
@@ -236,6 +221,21 @@
   </div>
 </div>
 <label>Short Biography</label><textarea name=bio rows=7 placeholder="Candidate biography, experience, priorities, etc." {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>{{candidate.bio if candidate else ''}}</textarea>
+{% if nomination_fees %}
+<section id="nomination-fee" aria-labelledby="nomination-fee-heading"
+         data-fees='{{ nomination_fees|tojson }}' data-date="{{ nomination_fee_date }}">
+  <h3 id="nomination-fee-heading">Nomination Fee Payable</h3>
+  <output id="nomination-fee-amount" aria-live="polite">Select a position and answer the disability question to see your fee.</output>
+  <p id="nomination-fee-category"></p>
+</section>
+<style>
+  #nomination-fee { margin: 1.15rem 0; padding: .9rem 1rem; border: 1px solid #c87300; border-left: 5px solid #c87300; border-radius: 8px; background: #fff6e9; color: #222; }
+  #nomination-fee h3 { margin: 0 0 .4rem; font-size: 1.08rem; }
+  #nomination-fee output { display: block; font-weight: 800; font-size: 1.25rem; }
+  #nomination-fee p { margin: .4rem 0 0; }
+  #nomination-fee p:empty { display: none; }
+</style>
+{% endif %}
 {% if not list_locked %}<div class="form-actions">
   {% if not existing_candidate or candidate.approval_status in ['not_submitted','pending','rejected'] %}<button type="submit">Save Application Progress</button>{% else %}<span class="view-only-message">This accepted application is view-only.</span>{% endif %}
   <a class="btn cancel-edit-btn" href="{{ url_for('candidate_home') if self_service else url_for('dashboard') }}">Cancel Edit</a>
