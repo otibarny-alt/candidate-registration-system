@@ -36,7 +36,7 @@
     {% if not error %}<p>Select a county to view its authorized candidate agents. Narrow the list by constituency, ward, polling station, or contest position.</p>{% endif %}
   {% else %}
     <h1>Candidate Agents</h1>
-    {% if candidate %}<p class="candidate-agents-intro">{% if candidate.photo %}
+    {% if candidate %}<p class="candidate-agents-intro">{% if candidate.has_photo %}
       <img class="candidate-agents-photo" src="{{ url_for('candidate_photo', candidate_id=candidate.id) }}"
            alt="Portrait of {{ candidate.full_name }}" width="72" height="88">
       {% endif %}<span><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area. Verify the agent’s National ID to fill in their registered name. The registered telephone number is read-only. If the register has no number, enter one and save it with the assignment.</span></p>{% endif %}

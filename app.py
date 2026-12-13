@@ -1382,7 +1382,8 @@ AGENT_STATIONS_PER_PAGE = 40
 
 def editable_candidate_agent_scope(lock=False):
     query = db.session.query(Candidate.id, Candidate.full_name, Candidate.position, Candidate.county,
-                             Candidate.constituency, Candidate.ward, Candidate.email).filter_by(
+                             Candidate.constituency, Candidate.ward, Candidate.email,
+                             (func.length(Candidate.photo) > 0).label("has_photo")).filter_by(
         national_id=candidate_session_national_id(), party_code=candidate_session_party_code(),
         status="active", approval_status="approved",
     )
