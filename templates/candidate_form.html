@@ -229,8 +229,8 @@
   <p id="nomination-fee-category"></p>
   <div id="nomination-payment-methods" hidden>
     <h4>Payment methods</h4>
-    {% for method, details in nomination_payment_options %}
-    <details>
+    {% for method, details, maximum_amount in nomination_payment_options %}
+    <details{% if maximum_amount %} data-maximum-amount="{{ maximum_amount }}"{% endif %}>
       <summary>{{ method }}{% if not details %} <span class="muted">· Not configured</span>{% endif %}</summary>
       {% if details %}
       <dl>
@@ -391,6 +391,10 @@ function updateNominationFee(){
     const fullRate=gender==='Male' && age>=35 && disability==='no';
     const fee=fullRate ? baseFee : baseFee/2;
     result.textContent='KSh '+fee.toLocaleString('en-KE');
+    for(const method of paymentMethods.querySelectorAll('[data-maximum-amount]')){
+      method.hidden=fee>Number(method.dataset.maximumAmount);
+      if(method.hidden)method.open=false;
+    }
     paymentMethods.hidden=false;
     category.textContent=[gender,age>=35?'35+':'18–34',disability==='yes'?'Disability declared':'No disability declared'].join(' · ');
   }

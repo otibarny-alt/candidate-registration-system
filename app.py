@@ -172,12 +172,12 @@ def nomination_payment_options():
         "Account number": os.getenv("ODM_NOMINATION_BANK_ACCOUNT_NUMBER", "").strip(),
     }
     return (
+        ("M-PESA Express", {}, 250_000),
         ("M-PESA PayBill", {"Business number": paybill, "Account": paybill_account}
-         if re.fullmatch(r"[0-9]+", paybill) and paybill_account else {}),
-        ("Bank transfer", bank_fields if all(bank_fields.values()) else {}),
-        ("M-PESA Express", {}),
-        ("PayPal", {}),
-        ("Debit/Credit Card", {}),
+         if re.fullmatch(r"[0-9]+", paybill) and paybill_account else {}, 250_000),
+        ("Debit/Credit Card", {}, None),
+        ("PayPal", {}, None),
+        ("Bank Transfer", bank_fields if all(bank_fields.values()) else {}, None),
     )
 
 
