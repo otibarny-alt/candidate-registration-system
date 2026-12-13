@@ -1079,7 +1079,7 @@ def main_navigation_dashboard():
     party_code=active_candidate_party_code()
     candidate_entry="uda_candidate_register" if party_code=="UDA" else "odm_candidate_register"
     services=[
-        {"group":"Registration & Lookup","title":"Membership Registration","description":"Register a new member or open an existing membership record.","url":service_url(VOTING_SYSTEM_BASE_URL,"membership"),"icon":"MEM"},
+        {"group":"Registration & Lookup","title":"Voters Registration","description":"Register as a voter or check and update your voter registration.","url":service_url(VOTING_SYSTEM_BASE_URL,"membership"),"icon":"MEM"},
         {"group":"Registration & Lookup","title":"Official ODM Membership Registration","description":"Open the official ODM membership website to register through ODM Membership.","url":OFFICIAL_ODM_MEMBERSHIP_URL,"icon":"ODM","external":True},
         {"group":"Registration & Lookup","title":party_code+" Aspirant Registration","description":"Start an aspirant application or access an existing "+party_code+" application.","url":url_for(candidate_entry),"icon":"ASP"},
         {"group":"Registration & Lookup","title":"Aspirant Agents","description":"Assign one authorized agent per polling station in your contest area.","url":url_for("candidate_agents"),"icon":"AGT"},
