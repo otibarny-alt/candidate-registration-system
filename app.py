@@ -12,7 +12,7 @@ import psycopg
 from psycopg.rows import dict_row
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, Response, abort, send_from_directory
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import inspect, text, func, or_
+from sqlalchemy import inspect, text, func
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.security import check_password_hash
 from pypdf import PdfReader
@@ -1180,53 +1180,88 @@ def main_navigation_dashboard():
         groups.append((name,[item for item in services if item["group"]==name]))
     return render_template("main_dashboard.html",groups=groups)
 
+def competitor_gallery_scope(national_id, party_code):
+    if not national_id:
+        return None, None, ()
+    applicant=Candidate.query.filter_by(
+        national_id=national_id,party_code=party_code,status="active"
+    ).with_entities(
+        Candidate.id,Candidate.full_name,Candidate.position,Candidate.county,Candidate.constituency,Candidate.ward,
+    ).first()
+    if not applicant:
+        return None, None, ()
+    contest=next(((label,scope) for key,label,scope in POSITIONS if key==applicant.position),None)
+    if not contest:
+        return applicant, None, ()
+    fields={
+        "national":(), "county":("county",), "constituency":("county","constituency"),
+        "ward":("county","constituency","ward"),
+    }[contest[1]]
+    if any(not str(getattr(applicant,field) or "").strip() for field in fields):
+        return applicant, None, ()
+    return applicant, contest, fields
+
+
+def competitor_gallery_query(applicant, party_code, fields):
+    query=Candidate.query.filter(
+        Candidate.party_code==party_code,
+        Candidate.position==applicant.position,
+        Candidate.id!=applicant.id,
+        Candidate.status=="active",
+        Candidate.approval_status.in_(("pending","approved")),
+    )
+    for field in fields:
+        query=query.filter(func.lower(func.trim(getattr(Candidate,field)))==getattr(applicant,field).strip().lower())
+    return query
+
+
 @app.get("/candidate-applicants")
 @app.get("/public/candidate-applicants")
 def public_candidate_applicants():
-    """Public, read-only ballot-style gallery of submitted applications."""
-    if not session.get("public_gallery_voter_id"):
-        return redirect(url_for("public_candidate_applicants_login",next=request.full_path))
-    selected={
-        "party_code":normalized_party_code(request.args.get("party_code") or active_candidate_party_code()),
-        "county":request.args.get("county","").strip()[:160],
-        "constituency":request.args.get("constituency","").strip()[:160],
-        "ward":request.args.get("ward","").strip()[:160],
-        "position":request.args.get("position","").strip()[:40],
-    }
-    county_selected=bool(selected["county"])
-    candidates=[]
-    if county_selected:
-        query=Candidate.query.filter(
-            Candidate.party_code==selected["party_code"],
-            Candidate.position.in_([key for key, _label, scope in POSITIONS if scope!="national"]),
-            Candidate.approval_status!="rejected",
-            Candidate.photo.isnot(None),
-        )
-        query=query.filter(func.lower(Candidate.county)==selected["county"].lower())
-        if selected["constituency"]:
-            query=query.filter(or_(
-                Candidate.position.in_([key for key, _label, scope in POSITIONS if scope=="county"]),
-                func.lower(Candidate.constituency)==selected["constituency"].lower(),
-            ))
-        if selected["ward"]:
-            query=query.filter(or_(
-                Candidate.position.in_([key for key, _label, scope in POSITIONS if scope in ("county","constituency")]),
-                func.lower(Candidate.ward)==selected["ward"].lower(),
-            ))
-        if selected["position"]:
-            query=query.filter(Candidate.position==selected["position"])
-        candidates=query.order_by(Candidate.position,Candidate.full_name).all()
-    return render_template(
-        "public_candidate_applicants.html",
-        candidates=candidates,
-        positions=POSITIONS,
-        position_labels={key:label for key,label,_scope in POSITIONS},
-        hierarchy=hierarchy_payload(),
-        selected_filters=selected,
-        county_selected=county_selected,
-        gallery_voter_name=session.get("public_gallery_voter_name",""),
+    national_id=session.get("public_gallery_voter_id")
+    if not national_id:
+        return redirect(url_for("public_candidate_applicants_login"))
+    party=active_candidate_party_code()
+    applicant,contest,fields=competitor_gallery_scope(national_id,party)
+    if not applicant:
+        for key in ("public_gallery_voter_id","public_gallery_voter_name","public_gallery_logout_csrf"):
+            session.pop(key,None)
+        session["public_gallery_error"]="An active candidate application is required to view competitors for the current party."
+        return redirect(url_for("public_candidate_applicants_login"))
+
+    competitors=[]
+    if contest:
+        competitors=competitor_gallery_query(applicant,party,fields).with_entities(
+            Candidate.id,Candidate.full_name,Candidate.approval_status,
+            (func.length(Candidate.photo)>0).label("has_photo"),
+        ).order_by(Candidate.full_name,Candidate.id).all()
+    response=app.make_response(render_template(
+        "public_candidate_applicants.html", candidates=competitors,
+        applicant=applicant, party=party, contest_title=contest[0] if contest else "",
+        contest_area=" · ".join(getattr(applicant,field).replace("_"," ").title() for field in reversed(fields))
+            if fields else "National" if contest else "",
         gallery_logout_csrf=session.setdefault("public_gallery_logout_csrf",secrets.token_urlsafe(24)),
-    )
+    ))
+    response.headers["Cache-Control"]="private, no-store"
+    return response
+
+
+@app.get("/candidate-applicants/photo/<int:candidate_id>")
+def competitor_gallery_photo(candidate_id):
+    party=active_candidate_party_code()
+    applicant,contest,fields=competitor_gallery_scope(session.get("public_gallery_voter_id"),party)
+    if not contest:
+        abort(404)
+    row=competitor_gallery_query(applicant,party,fields).filter(Candidate.id==candidate_id).with_entities(
+        Candidate.photo,Candidate.photo_mime,
+    ).first_or_404()
+    if not row.photo:
+        abort(404)
+    response=Response(row.photo,content_type=row.photo_mime or "image/jpeg")
+    response.headers["Cache-Control"]="private, no-store"
+    response.headers["X-Content-Type-Options"]="nosniff"
+    return response
+
 
 @app.route("/candidate-applicants/login",methods=["GET","POST"])
 def public_candidate_applicants_login():
@@ -1234,10 +1269,7 @@ def public_candidate_applicants_login():
         return redirect(url_for("public_candidate_applicants"))
     token=session.get("public_gallery_login_csrf") or secrets.token_urlsafe(24)
     session["public_gallery_login_csrf"]=token
-    next_url=(request.values.get("next") or "").strip()
-    if not next_url.startswith("/candidate-applicants") and not next_url.startswith("/public/candidate-applicants"):
-        next_url=url_for("public_candidate_applicants")
-    error=None
+    error=session.pop("public_gallery_error",None)
     if request.method=="POST":
         supplied=request.form.get("csrf_token","")
         client_key="public-gallery:"+request.headers.get("X-Forwarded-For",request.remote_addr or "").split(",")[0].strip()
@@ -1257,16 +1289,17 @@ def public_candidate_applicants_login():
                 if not member or not registered_phone or not hmac.compare_digest(registered_phone,phone_key(phone)):
                     record_candidate_login_failure(client_key)
                     error="The National ID and phone number do not match an active registered voter."
+                elif not competitor_gallery_scope(national_id,active_candidate_party_code())[0]:
+                    error="An active candidate application is required to view competitors for the current party."
                 else:
                     _CANDIDATE_LOGIN_ATTEMPTS.pop(client_key,None)
                     session["public_gallery_voter_id"]=national_id
-                    session["public_gallery_voter_name"]=str(member.get("full_name") or "Registered Voter").strip()
                     session.pop("public_gallery_login_csrf",None)
-                    return redirect(next_url)
+                    return redirect(url_for("public_candidate_applicants"))
             except Exception:
                 app.logger.exception("Public candidate gallery voter login failed")
                 error="The voters register could not be checked. Please try again."
-    return render_template("public_candidate_applicants_login.html",error=error,csrf_token=token,next_url=next_url)
+    return render_template("public_candidate_applicants_login.html",error=error,csrf_token=token)
 
 @app.post("/candidate-applicants/logout")
 def public_candidate_applicants_logout():
