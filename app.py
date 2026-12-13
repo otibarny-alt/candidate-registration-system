@@ -1694,6 +1694,7 @@ def dashboard():
         chapter_six_appeal_pdf_document=CHAPTER_SIX_APPEAL_PDF_DOCUMENT,
         candidate_rejection_keys=candidate_rejection_keys,
         candidate_rejection_labels=candidate_rejection_labels,
+        candidate_deletion_block=candidate_deletion_block,
         csrf_token=admin_csrf_token(),level2_configured=bool(LEVEL2_ADMIN_USERNAME and LEVEL2_ADMIN_PASSWORD_HASH),
         message=session.pop("candidate_admin_message",None),
         error=session.pop("candidate_admin_error",None)
@@ -1743,6 +1744,14 @@ def unlock_candidate_list():
     session["candidate_admin_message"]="Level 2 administrator unlocked the candidate list. Editing is available again."
     return redirect(url_for("dashboard"))
 
+def candidate_deletion_block(candidate):
+    if candidate.approval_status == "approved":
+        return "This application has been marked Accepted."
+    if candidate.payment_receipts:
+        return "A nomination payment receipt is on file."
+    return ""
+
+
 @app.route("/admin/candidates/<int:candidate_id>/delete", methods=["GET", "POST"])
 def candidate_delete_request(candidate_id):
     auth=require_login()
@@ -1757,13 +1766,14 @@ def candidate_delete_request(candidate_id):
     query=Candidate.query.filter_by(id=candidate_id,party_code=party)
     if request.method=="POST":
         state=PortalState.query.filter_by(id=state.id).populate_existing().with_for_update().first_or_404()
-        query=query.with_for_update()
+        query=query.populate_existing().with_for_update()
     candidate=query.first_or_404()
     deletion=db.session.get(CandidateDeletionRequest,candidate_id)
     if deletion and (deletion.party_code!=party or deletion.candidate_code!=candidate.candidate_id):
         deletion=None
     configured=bool(LEVEL2_ADMIN_USERNAME and LEVEL2_ADMIN_PASSWORD_HASH
                     and LEVEL2_ADMIN_USERNAME.casefold()!=AUTH_USERNAME.casefold())
+    blocked=candidate_deletion_block(candidate)
     error=None
     if request.method=="POST":
         action=request.form.get("action")
@@ -1773,6 +1783,8 @@ def candidate_delete_request(candidate_id):
             error="The candidate record changed. Reopen the deletion page."
         elif state.candidate_list_final:
             error="The candidate list is FINAL. Unlock it before making deletion changes."
+        elif blocked and action in {"request","approve"}:
+            error=blocked
         elif not configured:
             error="A separate Level 2 administrator account must be configured."
         elif action=="request":
@@ -1845,7 +1857,7 @@ def candidate_delete_request(candidate_id):
                         return redirect(dashboard_url,code=303)
     return render_template("candidate_delete.html",candidate=candidate,deletion=deletion,
                            state=state,configured=configured,csrf_token=admin_csrf_token(),
-                           dashboard_url=dashboard_url,filters=filters,error=error)
+                           dashboard_url=dashboard_url,filters=filters,error=error,blocked=blocked)
 
 
 @app.post("/candidate/<int:candidate_id>/decision")
