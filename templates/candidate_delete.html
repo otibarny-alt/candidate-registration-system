@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delete Candidate</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<main class="wrap">
+<section class="card">
+  <p><a href="{{ dashboard_url }}">Back to Candidate List</a></p>
+  <h1>Delete Candidate</h1>
+  <p><strong>{{ candidate.full_name }}</strong> · {{ candidate.candidate_id }}</p>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if state.candidate_list_final %}
+    <p>The candidate list is Final. Unlock it before making deletion changes.</p>
+  {% elif not configured %}
+    <p>A separate Level 2 administrator account must be configured.</p>
+  {% else %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="candidate_code" value="{{ candidate.candidate_id }}">
+      {% for key, value in filters.items() %}
+      <input type="hidden" name="{{ key }}" value="{{ value }}">
+      {% endfor %}
+      {% if deletion and deletion.state == 'pending' %}
+        <input type="hidden" name="request_version" value="{{ deletion.requested_at.isoformat() }}">
+        <p>The deletion request is awaiting Level 2 approval. Approval permanently deletes this application and its uploaded documents.</p>
+        <p><label>Level 2 username <input name="level2_username" required autocomplete="username"></label></p>
+        <p><label>Level 2 password <input type="password" name="level2_password" required autocomplete="current-password"></label></p>
+        <button type="submit" name="action" value="approve" onclick="return confirm('Permanently delete this candidate application?');">Approve Deletion</button>
+        <button type="submit" name="action" value="decline">Decline Request</button>
+      {% else %}
+        <p>Send this application to a Level 2 administrator for deletion approval.</p>
+        <button type="submit" name="action" value="request">Request Deletion</button>
+      {% endif %}
+    </form>
+  {% endif %}
+</section>
+</main>
+</body>
+</html>

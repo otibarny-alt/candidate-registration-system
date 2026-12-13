@@ -256,6 +256,17 @@ class CandidateAgent(db.Model):
     __table_args__ = (db.Index("ix_candidate_agent_station", "station_key"),)
 
 
+class CandidateDeletionRequest(db.Model):
+    candidate_id = db.Column(db.Integer, primary_key=True)
+    candidate_code = db.Column(db.String(80), nullable=False)
+    party_code = db.Column(db.String(10), nullable=False)
+    state = db.Column(db.String(16), nullable=False)
+    requested_by = db.Column(db.String(160), nullable=False)
+    requested_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    reviewed_by = db.Column(db.String(160))
+    reviewed_at = db.Column(db.DateTime(timezone=True))
+
+
 class PortalState(db.Model):
     id=db.Column(db.Integer,primary_key=True)
     party_code=db.Column(db.String(10),nullable=False,default="ODM",index=True)
@@ -1731,6 +1742,111 @@ def unlock_candidate_list():
     db.session.commit()
     session["candidate_admin_message"]="Level 2 administrator unlocked the candidate list. Editing is available again."
     return redirect(url_for("dashboard"))
+
+@app.route("/admin/candidates/<int:candidate_id>/delete", methods=["GET", "POST"])
+def candidate_delete_request(candidate_id):
+    auth=require_login()
+    if auth:
+        return auth
+    party=active_candidate_party_code()
+    filters={key:request.values.get(key,"").strip()[:160] for key in ("county","constituency","ward","position")}
+    dashboard_url=url_for("dashboard",**{key:value for key,value in filters.items() if value})
+    if request.method=="POST" and not valid_admin_csrf():
+        abort(400)
+    state=portal_state(party)
+    query=Candidate.query.filter_by(id=candidate_id,party_code=party)
+    if request.method=="POST":
+        state=PortalState.query.filter_by(id=state.id).populate_existing().with_for_update().first_or_404()
+        query=query.with_for_update()
+    candidate=query.first_or_404()
+    deletion=db.session.get(CandidateDeletionRequest,candidate_id)
+    if deletion and (deletion.party_code!=party or deletion.candidate_code!=candidate.candidate_id):
+        deletion=None
+    configured=bool(LEVEL2_ADMIN_USERNAME and LEVEL2_ADMIN_PASSWORD_HASH
+                    and LEVEL2_ADMIN_USERNAME.casefold()!=AUTH_USERNAME.casefold())
+    error=None
+    if request.method=="POST":
+        action=request.form.get("action")
+        if action not in {"request","approve","decline"}:
+            abort(400)
+        if request.form.get("candidate_code")!=candidate.candidate_id:
+            error="The candidate record changed. Reopen the deletion page."
+        elif state.candidate_list_final:
+            error="The candidate list is FINAL. Unlock it before making deletion changes."
+        elif not configured:
+            error="A separate Level 2 administrator account must be configured."
+        elif action=="request":
+            if deletion and deletion.state=="pending":
+                error="A deletion request already awaits Level 2 review."
+            else:
+                deletion=deletion or db.session.get(CandidateDeletionRequest,candidate_id) or CandidateDeletionRequest(candidate_id=candidate_id)
+                deletion.candidate_code=candidate.candidate_id
+                deletion.party_code=party
+                deletion.requested_by=AUTH_USERNAME
+                deletion.requested_at=datetime.now(timezone.utc)
+                deletion.state="pending"
+                deletion.reviewed_by=None
+                deletion.reviewed_at=None
+                db.session.add(deletion)
+                db.session.commit()
+                session["candidate_admin_message"]="Deletion request saved for Level 2 review."
+                return redirect(dashboard_url,code=303)
+        elif not deletion or deletion.state!="pending":
+            error="There is no pending deletion request to review."
+        elif request.form.get("request_version")!=deletion.requested_at.isoformat():
+            error="The deletion request changed. Review the current request before deciding."
+        else:
+            client_key=("level2-delete",request.remote_addr)
+            username=request.form.get("level2_username","").strip()
+            password=request.form.get("level2_password","")
+            if candidate_login_rate_limited(client_key):
+                error="Too many Level 2 approval attempts. Try again later."
+            else:
+                try:
+                    authorized=(hmac.compare_digest(username.encode(),LEVEL2_ADMIN_USERNAME.encode())
+                                and check_password_hash(LEVEL2_ADMIN_PASSWORD_HASH,password))
+                except (ValueError,TypeError):
+                    authorized=False
+                if not authorized:
+                    record_candidate_login_failure(client_key)
+                    error="Level 2 credentials were not accepted."
+                else:
+                    if action=="approve":
+                        # Assignments live in another database. Require release first
+                        # to avoid orphaning agents during a partial database failure.
+                        try:
+                            assigned=False
+                            if MASTER_REGISTER_DATABASE_URL:
+                                initialize_candidate_agent_store(MASTER_REGISTER_DATABASE_URL)
+                                with agent_assignments.connect(MASTER_REGISTER_DATABASE_URL) as conn:
+                                    assigned=bool(conn.execute(
+                                        "SELECT 1 FROM candidate_agent_assignments WHERE candidate_id=%s LIMIT 1",
+                                        (candidate.id,),
+                                    ).fetchone())
+                            else:
+                                assigned=CandidateAgent.query.filter_by(candidate_id=candidate.id).first() is not None
+                        except (RuntimeError,psycopg.Error):
+                            app.logger.exception("Could not check agent assignments for candidate deletion")
+                            error="Agent assignments could not be checked. Try again when the register is available."
+                        if assigned:
+                            error="Release this candidate’s agent assignments before approving deletion."
+                        if not error:
+                            CandidateAgent.query.filter_by(candidate_id=candidate.id).delete(synchronize_session=False)
+                            db.session.delete(candidate)
+                    if not error:
+                        deletion.state="approved" if action=="approve" else "declined"
+                        deletion.reviewed_by=LEVEL2_ADMIN_USERNAME
+                        deletion.reviewed_at=datetime.now(timezone.utc)
+                        db.session.commit()
+                        session["candidate_admin_message"]=(
+                            "Candidate deleted after Level 2 approval." if action=="approve"
+                            else "Candidate deletion request declined."
+                        )
+                        return redirect(dashboard_url,code=303)
+    return render_template("candidate_delete.html",candidate=candidate,deletion=deletion,
+                           state=state,configured=configured,csrf_token=admin_csrf_token(),
+                           dashboard_url=dashboard_url,filters=filters,error=error)
+
 
 @app.post("/candidate/<int:candidate_id>/decision")
 def candidate_decision(candidate_id):
