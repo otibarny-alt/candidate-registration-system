@@ -6,6 +6,9 @@
   <title>{{ 'Authorized Candidate Agents' if admin_roster else 'Candidate Agents' }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <style>
+    .candidate-agents-intro { display: flex; align-items: center; gap: 1rem; }
+    .candidate-agents-photo { flex: none; width: 72px; height: 88px; object-fit: contain; border: 1px solid #cbd0d6; border-radius: 8px; background: #f4f6f8; }
+
     .agents-page{max-width:1100px;margin:24px auto;padding:0 16px}
     .agent-filters,.agent-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;align-items:end}
     .agent-filters label,.agent-form label{display:block;font-weight:700}
@@ -33,7 +36,10 @@
     {% if not error %}<p>Select a county to view its authorized candidate agents. Narrow the list by constituency, ward, polling station, or contest position.</p>{% endif %}
   {% else %}
     <h1>Candidate Agents</h1>
-    {% if candidate %}<p><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area. Verify the agent’s National ID to fill in their registered name. The registered telephone number is read-only. If the register has no number, enter one and save it with the assignment.</p>{% endif %}
+    {% if candidate %}<p class="candidate-agents-intro">{% if candidate.photo %}
+      <img class="candidate-agents-photo" src="{{ url_for('candidate_photo', candidate_id=candidate.id) }}"
+           alt="Portrait of {{ candidate.full_name }}" width="72" height="88">
+      {% endif %}<span><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area. Verify the agent’s National ID to fill in their registered name. The registered telephone number is read-only. If the register has no number, enter one and save it with the assignment.</span></p>{% endif %}
   {% endif %}
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% else %}
   {% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}
