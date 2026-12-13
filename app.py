@@ -210,6 +210,7 @@ class Candidate(db.Model):
     gender=db.Column(db.String(30))
     email=db.Column(db.String(160))
     membership_no=db.Column(db.String(100))
+    declarations_confirmed=db.Column(db.Boolean,default=False,nullable=False)
     living_with_disability=db.Column(db.Boolean,default=False,nullable=False)
     public_officer_recently_resigned=db.Column(db.Boolean,default=False,nullable=False)
     ever_declared_bankrupt=db.Column(db.Boolean,default=False,nullable=False)
@@ -290,6 +291,9 @@ with app.app_context():
         db.session.execute(text("ALTER TABLE candidate ADD COLUMN date_of_birth VARCHAR(40)"))
     if "gender" not in candidate_columns:
         db.session.execute(text("ALTER TABLE candidate ADD COLUMN gender VARCHAR(30)"))
+    if "declarations_confirmed" not in candidate_columns:
+        add_column="ADD COLUMN IF NOT EXISTS" if db.engine.dialect.name=="postgresql" else "ADD COLUMN"
+        db.session.execute(text(f"ALTER TABLE candidate {add_column} declarations_confirmed BOOLEAN NOT NULL DEFAULT FALSE"))
     if "living_with_disability" not in candidate_columns:
         db.session.execute(text("ALTER TABLE candidate ADD COLUMN living_with_disability BOOLEAN NOT NULL DEFAULT FALSE"))
     if "public_officer_recently_resigned" not in candidate_columns:
@@ -513,6 +517,25 @@ def candidate_required_documents(c):
 def candidate_missing_documents(c):
     return [label for field,label in candidate_required_documents(c) if not getattr(c,field,None)]
 
+def candidate_nomination_payment_state(candidate, list_locked):
+    """Evaluate saved application data before exposing payment instructions."""
+    if not candidate:
+        return "incomplete", []
+    if candidate.payment_receipts:
+        return "receipt_saved", []
+    if list_locked or candidate.approval_status not in {"not_submitted","pending"}:
+        return "closed", []
+
+    missing = [
+        label for field,label in candidate_required_documents(candidate)
+        if field!="payment_receipts" and not getattr(candidate,field,None)
+    ]
+    if not (candidate.photo and candidate.photo_validated):
+        missing.insert(0,"Validated passport photo")
+    if not candidate.declarations_confirmed:
+        missing.insert(0,"All declaration answers")
+    return ("incomplete" if missing else "ready"), missing
+
 def candidate_application_progress(c):
     documents=candidate_required_documents(c) if c else list(PDF_DOCUMENTS)
     total=1+len(documents)
@@ -548,6 +571,8 @@ def update_candidate_editable_fields(c, form):
     c.bio=form.get("bio",c.bio or "").strip()
     for field,value in declarations.items():
         setattr(c,field,value)
+    if len(declarations)==len(DECLARATION_FIELDS):
+        c.declarations_confirmed=True
 
 def candidate_document_catalog(c):
     return [
@@ -1086,19 +1111,25 @@ def render_candidate_form_page(candidate=None, **context):
             # Safe empty defaults keep the page usable. The save route performs
             # a fresh authoritative lookup and blocks unverifiable geography.
             pass
+    list_locked=candidate_list_is_final()
+    payment_state,payment_missing=candidate_nomination_payment_state(candidate,list_locked)
+    if payment_state=="ready" and (context.get("error") or context.get("upload_errors")):
+        payment_state="incomplete"
     return render_template(
         "candidate_form.html",
         candidate=candidate,
         positions=POSITIONS,
         self_service=self_service,
         verified_member=verified_member,
-        list_locked=candidate_list_is_final(),
+        list_locked=list_locked,
         pdf_documents=PDF_DOCUMENTS,
         nomination_fees=ODM_NOMINATION_FEES if normalized_party_code(
             candidate.party_code if candidate else candidate_session_party_code()
         )=="ODM" else {},
         nomination_fee_date=datetime.now(ZoneInfo("Africa/Nairobi")).date().isoformat(),
-        nomination_payment_options=nomination_payment_options(),
+        nomination_payment_state=payment_state,
+        nomination_payment_missing=payment_missing,
+        nomination_payment_options=nomination_payment_options() if payment_state=="ready" else (),
         governor_pdf_document=GOVERNOR_PDF_DOCUMENT,
         plwd_pdf_document=PLWD_PDF_DOCUMENT,
         public_officer_pdf_document=PUBLIC_OFFICER_PDF_DOCUMENT,
@@ -1985,6 +2016,7 @@ def save_candidate(c):
     if chapter_six_answer not in {"yes","no"}:
         return render_candidate_form_page(c,error="Select YES or NO for Have you ever been convicted of contravening Chapter Six of the Constitution and have appealed the Decision?")
     c.chapter_six_conviction_appealed=chapter_six_answer=="yes"
+    c.declarations_confirmed=True
     c.position=position
     c.bio=f.get("bio","").strip()
     c.status=(f.get("status","active").strip() or "active") if logged_in() else "active"

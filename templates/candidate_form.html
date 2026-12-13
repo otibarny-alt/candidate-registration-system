@@ -227,6 +227,17 @@
   <h3 id="nomination-fee-heading">Nomination Fee Payable</h3>
   <output id="nomination-fee-amount" aria-live="polite">Select a position and answer the disability question to see your fee.</output>
   <p id="nomination-fee-category"></p>
+  {% if nomination_payment_state == 'incomplete' %}
+  <p><strong>Payment opens after you answer all required questions and save your required documents.</strong> Upload the payment receipt after paying.</p>
+  {% if nomination_payment_missing %}
+  <p>Still needed: {{ nomination_payment_missing|join(', ') }}.</p>
+  {% endif %}
+  {% elif nomination_payment_state == 'receipt_saved' %}
+  <p><strong>Payment receipt uploaded.</strong> The administrator will review it with your application.</p>
+  {% elif nomination_payment_state == 'closed' %}
+  <p>Payment is unavailable for the current application status.</p>
+  {% elif nomination_payment_state == 'ready' %}
+  <p id="nomination-payment-resave" hidden>Save your latest answers and documents to reopen the payment options.</p>
   <div id="nomination-payment-methods" hidden>
     <h4>Payment methods</h4>
     {% for method, details, maximum_amount in nomination_payment_options %}
@@ -245,6 +256,7 @@
     <p>After paying the amount above, <a href="#payment_receipts">upload a copy of your payment receipt</a> and save your application.</p>
     {% endif %}
   </div>
+  {% endif %}
 </section>
 <style>
   #nomination-fee { grid-column: 1 / -1; margin: 1.15rem 0; padding: .9rem 1rem; border: 1px solid #c87300; border-left: 5px solid #c87300; border-radius: 8px; background: #fff6e9; color: #222; }
@@ -367,6 +379,8 @@ function nominationAge(rawDate, today){
   return currentYear-year-Number(birthdayPending);
 }
 
+let nominationApplicationChanged=false;
+
 function updateNominationFee(){
   const panel=document.getElementById('nomination-fee');
   if(!panel)return;
@@ -377,7 +391,7 @@ function updateNominationFee(){
   const age=nominationAge(dateOfBirthField.value,panel.dataset.date);
   const disability=plwdAnswer.value;
   const paymentMethods=document.getElementById('nomination-payment-methods');
-  paymentMethods.hidden=true;
+  if(paymentMethods)paymentMethods.hidden=true;
   category.textContent='';
   if(!Number.isFinite(baseFee)){
     result.textContent='Select a position to see your fee.';
@@ -391,6 +405,7 @@ function updateNominationFee(){
     const fullRate=gender==='Male' && age>=35 && disability==='no';
     const fee=fullRate ? baseFee : baseFee/2;
     result.textContent='KSh '+fee.toLocaleString('en-KE');
+    if(!paymentMethods || nominationApplicationChanged)return;
     for(const method of paymentMethods.querySelectorAll('[data-maximum-amount]')){
       method.hidden=fee>Number(method.dataset.maximumAmount);
       if(method.hidden)method.open=false;
@@ -400,6 +415,15 @@ function updateNominationFee(){
   }
 }
 
+const nominationPaymentResave=document.getElementById('nomination-payment-resave');
+if(nominationPaymentResave){
+  candidateForm.addEventListener('change',event=>{
+    if(!event.target.name || event.target.name==='payment_receipts')return;
+    nominationApplicationChanged=true;
+    nominationPaymentResave.hidden=false;
+    updateNominationFee();
+  });
+}
 position.addEventListener('change',updateNominationFee);
 plwdAnswer.addEventListener('change',updateNominationFee);
 updateNominationFee();
