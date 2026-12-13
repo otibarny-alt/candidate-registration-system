@@ -227,13 +227,36 @@
   <h3 id="nomination-fee-heading">Nomination Fee Payable</h3>
   <output id="nomination-fee-amount" aria-live="polite">Select a position and answer the disability question to see your fee.</output>
   <p id="nomination-fee-category"></p>
+  <div id="nomination-payment-methods" hidden>
+    <h4>Payment methods</h4>
+    {% for method, details in nomination_payment_options %}
+    <details>
+      <summary>{{ method }}{% if not details %} <span class="muted">· Not configured</span>{% endif %}</summary>
+      {% if details %}
+      <dl>
+        {% for label, value in details.items() %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+      </dl>
+      {% else %}
+      <p>Contact the nomination administrator for official {{ method }} instructions.</p>
+      {% endif %}
+    </details>
+    {% endfor %}
+    {% if not list_locked and (not existing_candidate or candidate.approval_status in ['pending','not_submitted'] or 'payment_receipts' in rejected_document_keys) %}
+    <p>After paying the amount above, <a href="#payment_receipts">upload a copy of your payment receipt</a> and save your application.</p>
+    {% endif %}
+  </div>
 </section>
 <style>
-  #nomination-fee { margin: 1.15rem 0; padding: .9rem 1rem; border: 1px solid #c87300; border-left: 5px solid #c87300; border-radius: 8px; background: #fff6e9; color: #222; }
+  #nomination-fee { grid-column: 1 / -1; margin: 1.15rem 0; padding: .9rem 1rem; border: 1px solid #c87300; border-left: 5px solid #c87300; border-radius: 8px; background: #fff6e9; color: #222; }
   #nomination-fee h3 { margin: 0 0 .4rem; font-size: 1.08rem; }
   #nomination-fee output { display: block; font-weight: 800; font-size: 1.25rem; }
   #nomination-fee p { margin: .4rem 0 0; }
   #nomination-fee p:empty { display: none; }
+  #nomination-payment-methods h4 { margin: .9rem 0 .45rem; font-size: 1rem; }
+  #nomination-payment-methods details { margin-top: .45rem; padding: .55rem .7rem; background: #fff; border: 1px solid #dfd5c6; border-radius: 6px; }
+  #nomination-payment-methods summary { cursor: pointer; font-weight: 700; }
+  #nomination-payment-methods dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem .8rem; margin: .6rem 0 .15rem; }
+  #nomination-payment-methods dd { margin: 0; overflow-wrap: anywhere; }
 </style>
 {% endif %}
 {% if not list_locked %}<div class="form-actions">
@@ -353,6 +376,8 @@ function updateNominationFee(){
   const gender=({m:'Male',male:'Male',f:'Female',female:'Female'})[genderField.value.trim().toLowerCase()];
   const age=nominationAge(dateOfBirthField.value,panel.dataset.date);
   const disability=plwdAnswer.value;
+  const paymentMethods=document.getElementById('nomination-payment-methods');
+  paymentMethods.hidden=true;
   category.textContent='';
   if(!Number.isFinite(baseFee)){
     result.textContent='Select a position to see your fee.';
@@ -366,6 +391,7 @@ function updateNominationFee(){
     const fullRate=gender==='Male' && age>=35 && disability==='no';
     const fee=fullRate ? baseFee : baseFee/2;
     result.textContent='KSh '+fee.toLocaleString('en-KE');
+    paymentMethods.hidden=false;
     category.textContent=[gender,age>=35?'35+':'18–34',disability==='yes'?'Disability declared':'No disability declared'].join(' · ');
   }
 }

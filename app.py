@@ -162,6 +162,22 @@ ODM_NOMINATION_FEES={
     "mca": 50_000,
 }
 
+def nomination_payment_options():
+    """Return only complete, operator-configured payment instructions."""
+    paybill = os.getenv("ODM_NOMINATION_PAYBILL", "").strip()
+    paybill_account = os.getenv("ODM_NOMINATION_PAYBILL_ACCOUNT", "").strip()
+    bank_fields = {
+        "Bank": os.getenv("ODM_NOMINATION_BANK_NAME", "").strip(),
+        "Account name": os.getenv("ODM_NOMINATION_BANK_ACCOUNT_NAME", "").strip(),
+        "Account number": os.getenv("ODM_NOMINATION_BANK_ACCOUNT_NUMBER", "").strip(),
+    }
+    return (
+        ("M-PESA PayBill", {"Business number": paybill, "Account": paybill_account}
+         if re.fullmatch(r"[0-9]+", paybill) and paybill_account else {}),
+        ("Bank transfer", bank_fields if all(bank_fields.values()) else {}),
+    )
+
+
 PDF_DOCUMENTS=[
  ("id_copy","Copy of ID"),
  ("signed_application_form","Scanned and Signed Application Form"),
@@ -1079,6 +1095,7 @@ def render_candidate_form_page(candidate=None, **context):
             candidate.party_code if candidate else candidate_session_party_code()
         )=="ODM" else {},
         nomination_fee_date=datetime.now(ZoneInfo("Africa/Nairobi")).date().isoformat(),
+        nomination_payment_options=nomination_payment_options(),
         governor_pdf_document=GOVERNOR_PDF_DOCUMENT,
         plwd_pdf_document=PLWD_PDF_DOCUMENT,
         public_officer_pdf_document=PUBLIC_OFFICER_PDF_DOCUMENT,
