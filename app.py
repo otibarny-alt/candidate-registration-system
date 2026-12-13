@@ -141,7 +141,9 @@ def sync_approved_candidate_membership_types():
 
 POSITIONS=[
  ("president","President","national"),
+ ("deputy_president","Deputy President","national"),
  ("governor","Governor","county"),
+ ("deputy_governor","Deputy Governor","county"),
  ("senator","Senator","county"),
  ("woman_rep","Woman Representative","county"),
  ("mna","MNA","constituency"),
@@ -714,13 +716,13 @@ def voter_geography_from_membership(row):
     }
 
 def application_area_error(position,county,constituency,ward,member):
-    if position=="president":
+    if position_scope(position)=="national":
         return ""
     voter_county=member.get("county","")
     voter_constituency=member.get("constituency","")
     voter_ward=member.get("ward","")
     if not member.get("geography_verified"):
-        return "Your voter county, constituency and ward could not be verified from Membership Registration. Update the voter registration record before applying for a non-presidential position."
+        return "Your voter county, constituency and ward could not be verified from Membership Registration. Update the voter registration record before applying for a position tied to an electoral area."
     if norm(county)!=norm(voter_county):
         return f"This application is not allowed. You are registered as a voter in {voter_county}, not {county or 'the selected county'}."
     if position=="mna" and norm(constituency)!=norm(voter_constituency):
@@ -1118,22 +1120,19 @@ def public_candidate_applicants():
     if county_selected:
         query=Candidate.query.filter(
             Candidate.party_code==selected["party_code"],
-            Candidate.position!="president",
+            Candidate.position.in_([key for key, _label, scope in POSITIONS if scope!="national"]),
             Candidate.approval_status!="rejected",
             Candidate.photo.isnot(None),
         )
-        query=query.filter(or_(
-            Candidate.position=="president",
-            func.lower(Candidate.county)==selected["county"].lower(),
-        ))
+        query=query.filter(func.lower(Candidate.county)==selected["county"].lower())
         if selected["constituency"]:
             query=query.filter(or_(
-                Candidate.position.in_(("president","governor","senator","woman_rep")),
+                Candidate.position.in_([key for key, _label, scope in POSITIONS if scope=="county"]),
                 func.lower(Candidate.constituency)==selected["constituency"].lower(),
             ))
         if selected["ward"]:
             query=query.filter(or_(
-                Candidate.position.in_(("president","governor","senator","woman_rep","mna")),
+                Candidate.position.in_([key for key, _label, scope in POSITIONS if scope in ("county","constituency")]),
                 func.lower(Candidate.ward)==selected["ward"].lower(),
             ))
         if selected["position"]:
@@ -1761,7 +1760,7 @@ def api_member_lookup():
     existing=existing_candidate_for_national_id(national_id)
     if existing:
         area=(
-            "National" if existing.position=="president"
+            "National" if position_scope(existing.position)=="national"
             else existing.ward if existing.position=="mca"
             else existing.constituency if existing.position=="mna"
             else existing.county
@@ -1887,7 +1886,7 @@ def save_candidate(c):
     duplicate=existing_candidate_for_national_id(national_id, c.id if c else None,party_code=normalized_party_code(c.party_code))
     if duplicate:
         area=(
-            "National" if duplicate.position=="president"
+            "National" if position_scope(duplicate.position)=="national"
             else duplicate.ward if duplicate.position=="mca"
             else duplicate.constituency if duplicate.position=="mna"
             else duplicate.county
