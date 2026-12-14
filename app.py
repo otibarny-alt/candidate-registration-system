@@ -1652,8 +1652,11 @@ def email_candidate_agent_report():
                   LEFT JOIN master_voters v ON v.national_id=a.national_id
                   WHERE a.candidate_id=%s""",(candidate.id,)).fetchall()
         if badges:
+            photo = db.session.query(Candidate.photo).filter_by(
+                id=candidate.id, party_code=candidate_session_party_code()
+            ).scalar()
             pdf = agent_report.build_badges_pdf(candidate.full_name, title, stations, agents,
-                                                candidate_session_party_code())
+                                               candidate_session_party_code(), photo=photo)
         else:
             pdf = agent_report.build_pdf(candidate.full_name, title, stations, agents)
         agent_report.email_pdf(recipient, pdf, badges=badges)

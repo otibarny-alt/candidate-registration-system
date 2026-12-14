@@ -3,13 +3,15 @@ from datetime import datetime
 from email.message import EmailMessage
 from io import BytesIO
 import os
+from pathlib import Path
 import smtplib
 import ssl
 from zoneinfo import ZoneInfo
 
+from PIL import Image, ImageOps
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.utils import simpleSplit
+from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfgen import canvas
 
 
@@ -104,7 +106,7 @@ def build_pdf(candidate_name, contest, stations, assignments):
     return buffer.getvalue()
 
 
-def build_badges_pdf(candidate_name, contest, stations, assignments, party):
+def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, photo=None):
     _, _, authorized = station_coverage(stations, assignments)
     if not authorized:
         raise RuntimeError("There are no authorized agents to print badges for.")
@@ -117,9 +119,25 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party):
     card_width = (width - 2 * margin - gap) / 2
     card_height = 175
 
-    def write(text, x, y, size, bold=False, max_lines=1):
+    logo = None
+    if party == "ODM":
+        logo_path = Path(__file__).with_name("static") / "odm_agent_badge_logo.jpg"
+        with Image.open(logo_path) as source:
+            logo = ImageReader(source.crop((115, 92, 640, 660)).convert("RGB"))
+    portrait = None
+    if photo:
+        try:
+            with Image.open(BytesIO(photo)) as source:
+                portrait = ImageReader(ImageOps.fit(ImageOps.exif_transpose(source).convert("RGB"),
+                                                    (180, 225)))
+        except (OSError, ValueError, Image.DecompressionBombError):
+            pass
+    blue = colors.HexColor("#123D73" if logo else "#172433")
+    orange = colors.HexColor("#F58220")
+
+    def write(text, x, y, size, bold=False, max_lines=1, available=None):
         font = "Helvetica-Bold" if bold else "Helvetica"
-        available = card_width - 24
+        available = available if available is not None else card_width - 24
         lines = simpleSplit(text, font, size, available)
         while len(lines) > max_lines or any(pdf.stringWidth(line, font, size) > available for line in lines):
             size -= 0.5
@@ -140,19 +158,44 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party):
 
         x = margin + (slot % 2) * (card_width + gap)
         top = height - 42 - (slot // 2) * (card_height + gap)
-        pdf.setStrokeColor(colors.HexColor("#64748b"))
-        pdf.rect(x, top - card_height, card_width, card_height)
-        pdf.setFillColor(colors.HexColor("#172433"))
-        pdf.rect(x, top - 28, card_width, 28, fill=1, stroke=0)
         pdf.setFillColor(colors.white)
-        write(f"{party} | POLLING STATION AGENT", x + 12, top - 18, 11, bold=True)
-        pdf.setFillColor(colors.HexColor("#172433"))
-        write(agent["full_name"], x + 12, top - 49, 15, bold=True, max_lines=2)
-        write(station["name"], x + 12, top - 87, 12, bold=True, max_lines=2)
+        pdf.rect(x, top - card_height, card_width, card_height, fill=1, stroke=0)
+        if logo:
+            pdf.saveState()
+            pdf.setFillAlpha(0.12)
+            pdf.drawImage(logo, x + (card_width - 102) / 2, top - 154, 102, 102,
+                          preserveAspectRatio=True, anchor="c")
+            pdf.restoreState()
+            pdf.drawImage(logo, x + 7, top - 38, 36, 36, preserveAspectRatio=True, anchor="c")
+        header_offset = 50 if logo else 0
+        pdf.setFillColor(blue)
+        pdf.rect(x + header_offset, top - 36, card_width - header_offset, 30, fill=1, stroke=0)
+        if logo:
+            pdf.setFillColor(orange)
+            pdf.rect(x, top - 43, card_width, 4, fill=1, stroke=0)
+        pdf.setFillColor(colors.white)
+        heading = "POLLING STATION AGENT" if logo else f"{party} | POLLING STATION AGENT"
+        write(heading, x + header_offset + 10, top - 25, 11, bold=True,
+              available=card_width - header_offset - 20)
+
+        body_width = card_width - (80 if portrait else 24)
+        if portrait:
+            photo_x = x + card_width - 58
+            pdf.drawImage(portrait, photo_x, top - 112, 46, 58)
+            pdf.setStrokeColor(blue)
+            pdf.rect(photo_x, top - 112, 46, 58, fill=0, stroke=1)
+            pdf.setFillColor(blue)
+            pdf.setFont("Helvetica", 7)
+            pdf.drawCentredString(photo_x + 23, top - 122, "Aspirant")
+        pdf.setFillColor(blue)
+        write(agent["full_name"], x + 12, top - 62, 14, bold=True, max_lines=2, available=body_width)
+        write(station["name"], x + 12, top - 94, 11, bold=True, max_lines=2, available=body_width)
         area = " / ".join(station["labels"][field] for field in ("ward", "constituency", "county"))
-        write(area, x + 12, top - 119, 9)
-        write(f"Aspirant: {candidate_name}", x + 12, top - 139, 10, max_lines=2)
-        write(contest, x + 12, top - 165, 10, bold=True)
+        write(area, x + 12, top - 125, 8.5, available=body_width)
+        write(f"Aspirant: {candidate_name}", x + 12, top - 141, 9, max_lines=2)
+        write(contest, x + 12, top - 167, 9, bold=True)
+        pdf.setStrokeColor(blue)
+        pdf.rect(x, top - card_height, card_width, card_height, fill=0, stroke=1)
     pdf.save()
     return buffer.getvalue()
 
