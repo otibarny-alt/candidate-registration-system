@@ -22,6 +22,11 @@
     .agent-table{overflow-x:auto}
     .agent-table th,.agent-table td{text-align:left}
     .agent-remove{background:#fff;color:#8b2119;border:1px solid #8b2119}
+    .agent-release-dialog{box-sizing:border-box;width:min(440px,calc(100% - 32px));padding:24px;border:1px solid #d9dee5;border-top:5px solid #f58220;border-radius:14px;color:#162434;box-shadow:0 12px 38px #16243433}
+    .agent-release-dialog::backdrop{background:#16243480}
+    .agent-release-dialog .release-details{background:#f1f5f9;border-radius:8px;padding:12px;line-height:1.55;overflow-wrap:anywhere}
+    .agent-release-dialog .agent-actions{justify-content:flex-end}
+    .agent-release-dialog .release-confirm{background:#92261d;color:#fff;border-color:#92261d}
     @media print{nav,.agent-filters,.agent-pagination{display:none}}
   </style>
 </head>
@@ -136,8 +141,23 @@
           <div class="agent-actions">
             <button type="submit" name="action" value="verify" formnovalidate{% if agent %} disabled{% endif %}>Verify ID</button>
             <button type="submit" name="action" value="save"{% if agent %} disabled{% endif %}>Save Agent</button>
-            {% if agent %}<button type="submit" name="action" value="remove" class="agent-remove" formnovalidate
-              onclick="return confirm('Release this agent so they can be assigned again?');">Release Agent</button>{% endif %}
+            {% if agent %}
+            <button type="button" class="agent-remove" data-open-release>Release Agent</button>
+            <dialog class="agent-release-dialog" aria-labelledby="release-title-{{ loop.index }}"
+                    aria-describedby="release-description-{{ loop.index }}">
+              <h2 id="release-title-{{ loop.index }}">Release this agent?</h2>
+              <p class="release-details">
+                <strong>{{ agent.full_name }}</strong><br>
+                National ID {{ agent.national_id }}<br>
+                {{ location.name }}
+              </p>
+              <p id="release-description-{{ loop.index }}">Releasing this agent will free them for another assignment. You can then assign a new agent to this polling station.</p>
+              <div class="agent-actions">
+                <button type="button" class="agent-remove" data-cancel-release autofocus>Keep Agent</button>
+                <button type="submit" name="action" value="remove" class="release-confirm" formnovalidate>Release Agent</button>
+              </div>
+            </dialog>
+            {% endif %}
           </div>
         </form>
         {% if verified_station==key %}<p class="agent-state" data-agent-confirmation role="status">ID verified against the voters register.</p>{% endif %}
@@ -156,6 +176,11 @@
 </main>
 <script>
 document.querySelectorAll(".agent-form").forEach(form => {
+  const releaseDialog = form.querySelector(".agent-release-dialog");
+  if (releaseDialog) {
+    form.querySelector("[data-open-release]").addEventListener("click", () => releaseDialog.showModal());
+    releaseDialog.querySelector("[data-cancel-release]").addEventListener("click", () => releaseDialog.close());
+  }
   form.elements.namedItem("national_id").addEventListener("input", () => {
     form.querySelector("[data-agent-name]").value = "";
     const phone = form.elements.namedItem("phone");
