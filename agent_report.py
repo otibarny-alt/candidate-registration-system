@@ -121,6 +121,7 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
     card_height = 175
 
     logo = None
+    necc_logo = None
     if party == "ODM":
         logo_path = Path(__file__).with_name("static") / "odm_agent_badge_logo.jpg"
         try:
@@ -128,6 +129,12 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
                 logo = ImageReader(source.crop((115, 92, 640, 660)).convert("RGB"))
         except (OSError, ValueError, Image.DecompressionBombError):
             logging.getLogger(__name__).warning("ODM badge logo unavailable: %s", logo_path.name)
+        necc_path = logo_path.with_name("necc_agent_badge_logo.png")
+        try:
+            with Image.open(necc_path) as source:
+                necc_logo = ImageReader(source.convert("RGBA"))
+        except (OSError, ValueError, Image.DecompressionBombError):
+            logging.getLogger(__name__).warning("NECC badge logo unavailable: %s", necc_path.name)
     portrait = None
     if photo:
         try:
@@ -186,12 +193,20 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
                                (orange, colors.white, colors.white, blue, blue),
                                positions=(0, 0.17, 0.71, 0.81, 1))
             pdf.restoreState()
+            title_x = header_left + 6
+            title_right = header_right - (58 if necc_logo else 6)
             pdf.setFillColor(blue)
-            write(heading, header_left + header_width * 0.18, top - 25, 11, bold=True,
-                  available=header_width * 0.52)
-            pdf.setFillColor(colors.white)
-            pdf.setFont("Helvetica-Bold", 10)
-            pdf.drawRightString(header_right - 7, top - 25, "NECC")
+            title = pdf.beginText(title_x, top - 26)
+            title.setFont("Helvetica-Bold", 14)
+            heading_width = pdf.stringWidth(heading, "Helvetica-Bold", 14)
+            title.setHorizScale(min(100, 100 * (title_right - title_x) / heading_width))
+            title.textLine(heading)
+            pdf.drawText(title)
+            if necc_logo:
+                pdf.drawImage(necc_logo, header_right - 54, top - 34, 50, 26,
+                              preserveAspectRatio=True, anchor="c", mask="auto")
+            pdf.setFillColor(orange)
+            pdf.rect(x, top - 43, card_width, 3, fill=1, stroke=0)
         else:
             pdf.setFillColor(blue)
             pdf.rect(header_left, top - 36, header_width, 30, fill=1, stroke=0)
