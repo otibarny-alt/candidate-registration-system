@@ -37,17 +37,17 @@
 </div>
 
 <div><label>Full Name</label><input id="full_name" name=full_name readonly required value="{{candidate.full_name if candidate else (verified_member.full_name if verified_member else '')}}">
-<small class="muted">Pulled from Kobo Membership Registration.</small></div>
+</div>
 
-<div><label>Phone</label><input id="phone" name=phone readonly value="{{candidate.phone if candidate else (verified_member.phone if verified_member else '')}}"><small class="muted">Pulled from Kobo.</small></div>
+<div><label>Phone</label><input id="phone" name=phone readonly value="{{candidate.phone if candidate else (verified_member.phone if verified_member else '')}}"></div>
 
-<div><label>Date of Birth</label><input id="date_of_birth" name=date_of_birth readonly value="{{ register_date_of_birth }}"><small class="muted">{{ 'Pulled from the Membership Register.' if register_date_of_birth else 'Date of birth unavailable in the Membership Register.' }}</small></div>
+<div><label>Date of Birth</label><input id="date_of_birth" name=date_of_birth readonly value="{{ register_date_of_birth }}">{% if not register_date_of_birth %}<small class="muted">Date of birth unavailable in the Membership Register.</small>{% endif %}</div>
 
-<div><label>Gender</label><input id="gender" name=gender readonly value="{{ register_gender }}"><small class="muted">{{ 'Pulled from the Membership Register.' if register_gender else 'Gender unavailable in the Membership Register.' }}</small></div>
+<div><label>Gender</label><input id="gender" name=gender readonly value="{{ register_gender }}">{% if not register_gender %}<small class="muted">Gender unavailable in the Membership Register.</small>{% endif %}</div>
 
 <div><label>Email</label><input id="email" name=email type="email" {% if candidate and candidate.approval_status=='approved' %}readonly{% endif %} value="{{candidate.email if candidate else (verified_member.email if verified_member else '')}}"><small class="muted">You may update the email address before approval.</small></div>
 
-<div><label>Membership No.</label><input id="membership_no" name=membership_no readonly value="{{candidate.membership_no if candidate else (verified_member.membership_no if verified_member else '')}}"><small class="muted">Pulled from Kobo.</small></div>
+<div><label>Membership No.</label><input id="membership_no" name=membership_no readonly value="{{candidate.membership_no if candidate else (verified_member.membership_no if verified_member else '')}}"></div>
 
 <div class="plwd-question-field"><label for="living_with_disability">Are you a Person Living with Disability?</label>
 <select name="living_with_disability" id="living_with_disability" required {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
