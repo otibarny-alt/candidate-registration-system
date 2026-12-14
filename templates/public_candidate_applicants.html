@@ -21,20 +21,22 @@
   {% if contest_title %}<p>{{ contest_title }} · {{ contest_area }}</p>{% endif %}
 </header>
 {% if contest_title %}
-  <div class="public-applicant-summary"><strong>{{ candidates|length }}</strong> competitor{% if candidates|length != 1 %}s{% endif %} in your contest.</div>
-  <section class="public-applicant-grid" aria-label="Your competitors">
+  <div class="public-applicant-summary"><strong>{{ candidates|length }}</strong> aspirant{% if candidates|length != 1 %}s{% endif %} in your contest, including you.</div>
+  <section class="public-applicant-grid" aria-label="Aspirants in your contest">
   {% for candidate in candidates %}
     <article class="public-applicant-card">
       {% if candidate.has_photo %}
       <div class="public-applicant-photo"><img src="{{ url_for('competitor_gallery_photo', candidate_id=candidate.id) }}" alt="Portrait of {{ candidate.full_name }}" loading="lazy"></div>
       {% endif %}
       <div class="public-applicant-details">
-        <h2>{{ candidate.full_name }}</h2>
-        <span class="public-status public-status-{{ candidate.approval_status }}">{{ 'Accepted' if candidate.approval_status == 'approved' else 'Pending' }}</span>
+        <h2>{{ candidate.full_name }}{% if candidate.id == applicant.id %} <small>(You)</small>{% endif %}</h2>
+        {% set status = candidate.approval_status %}
+        {% set status_label = {'approved': 'Accepted', 'pending': 'Pending', 'rejected': 'Rejected', 'not_submitted': 'Not submitted'}.get(status, 'Pending') %}
+        <span class="public-status public-status-{{ status if status in ('approved', 'rejected', 'not_submitted') else 'pending' }}">{{ status_label }}</span>
       </div>
     </article>
   {% else %}
-    <div class="public-applicant-empty">No other submitted applications are listed for your contest.</div>
+    <div class="public-applicant-empty">No aspirants are listed for your contest.</div>
   {% endfor %}
   </section>
 {% else %}

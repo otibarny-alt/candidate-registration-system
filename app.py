@@ -1230,9 +1230,8 @@ def competitor_gallery_query(applicant, party_code, fields):
     query=Candidate.query.filter(
         Candidate.party_code==party_code,
         Candidate.position==applicant.position,
-        Candidate.id!=applicant.id,
         Candidate.status=="active",
-        Candidate.approval_status.in_(("pending","approved")),
+        (Candidate.id == applicant.id) | Candidate.approval_status.in_(("pending","approved")),
     )
     for field in fields:
         query=query.filter(func.lower(func.trim(getattr(Candidate,field)))==getattr(applicant,field).strip().lower())
@@ -1253,14 +1252,14 @@ def public_candidate_applicants():
         session["public_gallery_error"]="An active aspirant application is required to view competitors for the current party."
         return redirect(url_for("public_candidate_applicants_login"))
 
-    competitors=[]
+    contest_aspirants=[]
     if contest:
-        competitors=competitor_gallery_query(applicant,party,fields).with_entities(
+        contest_aspirants=competitor_gallery_query(applicant,party,fields).with_entities(
             Candidate.id,Candidate.full_name,Candidate.approval_status,
             (func.length(Candidate.photo)>0).label("has_photo"),
         ).order_by(Candidate.full_name,Candidate.id).all()
     response=app.make_response(render_template(
-        "public_candidate_applicants.html", candidates=competitors,
+        "public_candidate_applicants.html", candidates=contest_aspirants,
         applicant=applicant, party=party, contest_title=contest[0] if contest else "",
         contest_area=" · ".join(getattr(applicant,field).replace("_"," ").title() for field in reversed(fields))
             if fields else "National" if contest else "",
