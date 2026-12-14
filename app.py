@@ -1628,15 +1628,18 @@ def email_candidate_agent_report():
     candidate=editable_candidate_agent_scope()
     if candidate is None:
         abort(403)
-    recipient=str(candidate.email or (session.get("candidate_member") or {}).get("email") or "").strip()
-    if not re.fullmatch(r"[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+",recipient,flags=re.ASCII):
-        session["candidate_agents_report_error"]="No valid email address is recorded for your candidacy. Ask an administrator to check your email."
-        return redirect(url_for("candidate_agents"),code=303)
+    document = request.form.get("document")
+    download = document == "download-badges"
+    badges = download or document == "badges"
+    if not download:
+        recipient = str(candidate.email or (session.get("candidate_member") or {}).get("email") or "").strip()
+        if not re.fullmatch(r"[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+", recipient, flags=re.ASCII):
+            session["candidate_agents_report_error"] = "No valid email address is recorded for your candidacy. Ask an administrator to check your email."
+            return redirect(url_for("candidate_agents"), code=303)
     contest=next(((title,scope) for key,title,scope in POSITIONS if key==candidate.position),None)
     if contest is None:
         abort(409)
     title,scope=contest
-    badges = request.form.get("document") == "badges"
     document_label = "agent badges" if badges else "agent report"
     try:
         stations={key: station for key,station in polling_stations(COUNTY_MAIN).items()
@@ -1659,14 +1662,32 @@ def email_candidate_agent_report():
                                                candidate_session_party_code(), photo=photo)
         else:
             pdf = agent_report.build_pdf(candidate.full_name, title, stations, agents)
-        agent_report.email_pdf(recipient, pdf, badges=badges)
     except RuntimeError as exc:
-        session["candidate_agents_report_error"]=str(exc)
+        session["candidate_agents_report_error"] = str(exc)
+        return redirect(url_for("candidate_agents"), code=303)
+    except Exception:
+        app.logger.exception("Aspirant %s PDF generation failed", document_label)
+        session["candidate_agents_report_error"] = f"Your {document_label} PDF could not be generated. Please try again."
+        return redirect(url_for("candidate_agents"), code=303)
+
+    if download:
+        return Response(pdf, mimetype="application/pdf", headers={
+            "Content-Disposition": 'attachment; filename="Polling_Station_Agent_Badges.pdf"',
+            "Cache-Control": "private, no-store",
+        })
+    try:
+        agent_report.email_pdf(recipient, pdf, badges=badges)
+    except agent_report.AgentEmailError as exc:
+        cause = exc.__cause__
+        app.logger.warning("Aspirant email delivery failed: %s (SMTP code %s)",
+                           type(cause).__name__ if cause else "configuration",
+                           getattr(cause, "smtp_code", None))
+        session["candidate_agents_report_error"] = str(exc)
     except Exception:
         app.logger.exception("Aspirant %s email failed", document_label)
-        session["candidate_agents_report_error"]=f"Your {document_label} could not be emailed. Please try again."
+        session["candidate_agents_report_error"] = "The PDF was generated, but the portal could not confirm email delivery."
     else:
-        session["candidate_agents_message"]=f"Your {document_label} PDF was emailed to your registered address."
+        session["candidate_agents_message"] = f"Your {document_label} PDF was emailed to your registered address."
     return redirect(url_for("candidate_agents"),code=303)
 
 

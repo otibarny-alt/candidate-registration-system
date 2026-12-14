@@ -2,6 +2,7 @@
 from datetime import datetime
 from email.message import EmailMessage
 from io import BytesIO
+import logging
 import os
 from pathlib import Path
 import smtplib
@@ -122,8 +123,11 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
     logo = None
     if party == "ODM":
         logo_path = Path(__file__).with_name("static") / "odm_agent_badge_logo.jpg"
-        with Image.open(logo_path) as source:
-            logo = ImageReader(source.crop((115, 92, 640, 660)).convert("RGB"))
+        try:
+            with Image.open(logo_path) as source:
+                logo = ImageReader(source.crop((115, 92, 640, 660)).convert("RGB"))
+        except (OSError, ValueError, Image.DecompressionBombError):
+            logging.getLogger(__name__).warning("ODM badge logo unavailable: %s", logo_path.name)
     portrait = None
     if photo:
         try:
@@ -200,14 +204,23 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
     return buffer.getvalue()
 
 
+class AgentEmailError(RuntimeError):
+    """A delivery failure with a message suitable for the aspirant."""
+
+
 def email_pdf(recipient, pdf, *, badges=False):
     host = os.getenv("SMTP_HOST", "").strip()
     username = os.getenv("SMTP_USERNAME", "").strip()
-    sender = os.getenv("SMTP_FROM_EMAIL", username).strip()
+    sender = os.getenv("SMTP_FROM_EMAIL", "").strip() or username
     if not host or not sender:
-        raise RuntimeError("Agent report email is not configured. Ask an administrator to check the mail settings.")
+        raise AgentEmailError("Agent email is not configured. Ask an administrator to check the mail settings.")
     implicit_tls = os.getenv("SMTP_USE_SSL", "").strip().lower() in {"1","true","yes"}
-    port = int(os.getenv("SMTP_PORT") or (465 if implicit_tls else 587))
+    try:
+        port = int(os.getenv("SMTP_PORT") or (465 if implicit_tls else 587))
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError as exc:
+        raise AgentEmailError("The mail server port is invalid. Ask an administrator to check the mail settings.") from exc
     message = EmailMessage()
     message["From"] = sender
     message["To"] = recipient
@@ -221,13 +234,24 @@ def email_pdf(recipient, pdf, *, badges=False):
         filename = "Aspirant_Agent_Coverage.pdf"
     message.add_attachment(pdf, maintype="application", subtype="pdf", filename=filename)
     context = ssl.create_default_context()
-    if implicit_tls:
-        client = smtplib.SMTP_SSL(host, port, timeout=12, context=context)
-    else:
-        client = smtplib.SMTP(host, port, timeout=12)
-    with client as server:
-        if not implicit_tls:
-            server.starttls(context=context)
-        if username:
-            server.login(username, os.getenv("SMTP_PASSWORD", ""))
-        server.send_message(message)
+    try:
+        if implicit_tls:
+            client = smtplib.SMTP_SSL(host, port, timeout=12, context=context)
+        else:
+            client = smtplib.SMTP(host, port, timeout=12)
+        with client as server:
+            if not implicit_tls:
+                server.starttls(context=context)
+            if username:
+                server.login(username, os.getenv("SMTP_PASSWORD", ""))
+            server.send_message(message)
+    except smtplib.SMTPAuthenticationError as exc:
+        raise AgentEmailError("The mail server rejected the portal’s sign-in. Ask an administrator to check the mail credentials.") from exc
+    except smtplib.SMTPRecipientsRefused as exc:
+        raise AgentEmailError("The mail server rejected your registered email address. Ask an administrator to check it.") from exc
+    except smtplib.SMTPServerDisconnected as exc:
+        raise AgentEmailError("The mail server disconnected before confirming delivery. Check your inbox before retrying.") from exc
+    except smtplib.SMTPException as exc:
+        raise AgentEmailError("The mail server could not accept this message. Ask an administrator to check the mail logs.") from exc
+    except OSError as exc:
+        raise AgentEmailError("The portal could not reach the mail server or confirm delivery. Check your inbox before retrying.") from exc
