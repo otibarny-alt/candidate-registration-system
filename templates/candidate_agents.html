@@ -39,7 +39,7 @@
     {% if candidate %}<p class="candidate-agents-intro">{% if candidate.has_photo %}
       <img class="candidate-agents-photo" src="{{ url_for('candidate_photo', candidate_id=candidate.id) }}"
            alt="Portrait of {{ candidate.full_name }}" width="72" height="88">
-      {% endif %}<span><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area. Verify the agent’s National ID to fill in their registered name. The registered telephone number is read-only. If the register has no number, enter one and save it with the assignment.</span></p>{% endif %}
+      {% endif %}<span><strong>{{ candidate.full_name }}</strong> · {{ contest_title }}. Assign one agent per polling station in your contest area.{% if agent_scope == "constituency" %} Each agent must be registered to vote in the same county and constituency as the polling station they will serve.{% endif %} Verify the agent’s National ID to fill in their registered name. The registered telephone number is read-only. If the register has no number, enter one and save it with the assignment.</span></p>{% endif %}
   {% endif %}
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% else %}
   {% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}

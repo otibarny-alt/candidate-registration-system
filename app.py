@@ -1508,6 +1508,7 @@ def candidate_agents():
     if not position:
         return render_template("candidate_agents.html", error="This application has no recognized contest area."),409
     title, scope = position
+    agent_scope = "constituency" if candidate.position in {"governor","senator","woman_rep"} else scope
     stations = {key: row for key, row in directory.items() if permitted_station(candidate, row, scope)}
     filtered, options, selected = filter_agent_stations(stations)
     filtered = filtered if scope!="national" or selected["county"] else {}
@@ -1547,10 +1548,10 @@ def candidate_agents():
                 if action=="remove":
                     agent_assignments.release(conn,candidate.id,station_key)
                 elif action=="verify":
-                    name,registered_phone=agent_assignments.verify(conn,candidate.id,station_key,national_id,stations[station_key],scope)
+                    name,registered_phone=agent_assignments.verify(conn,candidate.id,station_key,national_id,stations[station_key],agent_scope)
                     verified_station=station_key
                 else:
-                    agent_assignments.save(conn,candidate.id,station_key,national_id,phone,stations[station_key],scope)
+                    agent_assignments.save(conn,candidate.id,station_key,national_id,phone,stations[station_key],agent_scope)
         except agent_assignments.AgentPhoneRequired as exc:
             name=exc.agent_name
             verified_station=station_key
@@ -1565,7 +1566,7 @@ def candidate_agents():
                 except (requests.RequestException, RuntimeError, OSError, ValueError):
                     continue
                 if member:
-                    area_error=agent_assignments.agent_area_message(member,stations[station_key],scope)
+                    area_error=agent_assignments.agent_area_message(member,stations[station_key],agent_scope)
                     if area_error:
                         errors[station_key]=area_error
                     else:
@@ -1598,7 +1599,7 @@ def candidate_agents():
         return render_template("candidate_agents.html",error="Agent assignments are temporarily unavailable."),503
     agents = {agent["station_key"]: agent for agent in saved}
     response = app.make_response((render_template(
-        "candidate_agents.html", candidate=candidate, contest_title=title,
+        "candidate_agents.html", candidate=candidate, contest_title=title, agent_scope=agent_scope,
         stations=[(key, filtered[key]) for key in keys], agents=agents, errors=errors,
         attempted=attempted, options=options, selected=selected, total=total,
         page=page, pages=pages, message=message, csrf_token=token, national=scope=="national",
