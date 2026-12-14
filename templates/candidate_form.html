@@ -4,9 +4,9 @@
 {% set rejected_document_keys = rejection_document_keys or [] %}
 {% set correction_documents = existing_candidate and candidate.approval_status=='rejected' and rejected_document_keys %}
 {% set correction_photo = existing_candidate and candidate.approval_status=='rejected' and 'passport_photo' in rejected_document_keys %}
-<div class=wrap><div class=card><img class="candidate-portal-banner" src="{{ party_brand.header_url or url_for('static', filename='odm_orange_voting_banner.png') }}" alt="{{ party_brand.abbreviation }} 2027 Party Primaries Voting System">{% if self_service %}<nav class="portal-card-nav"><a href=/candidate/logout>Candidate Logout</a></nav>{% endif %}<div class="candidate-form-heading"><h2>{{"Edit Candidate" if candidate else "Register Candidate"}}</h2>{% if not candidate %}<a class="btn status-login-link" href="{{url_for('candidate_access')}}">Already registered? View Status / Edit Application</a>{% endif %}</div>
-{% if self_service %}<div class="privacy-notice"><b>Private application:</b> You are viewing only your own candidate information.</div>{% endif %}
-{% if list_locked %}<div class="central-lock central-lock-final"><h3>🔒 FINAL CANDIDATE LIST — EDITING LOCKED</h3><p>This application is available for viewing only. No changes can be saved unless a Level 2 administrator unlocks the candidate list.</p></div>{% endif %}
+<div class=wrap><div class=card><img class="candidate-portal-banner" src="{{ party_brand.header_url or url_for('static', filename='odm_orange_voting_banner.png') }}" alt="{{ party_brand.abbreviation }} 2027 Party Primaries Voting System">{% if self_service %}<nav class="portal-card-nav"><a href=/candidate/logout>Aspirant Logout</a></nav>{% endif %}<div class="candidate-form-heading"><h2>{{"Edit Aspirant" if candidate else "Register Aspirant"}}</h2>{% if not candidate %}<a class="btn status-login-link" href="{{url_for('candidate_access')}}">Already registered? View Status / Edit Application</a>{% endif %}</div>
+{% if self_service %}<div class="privacy-notice"><b>Private application:</b> You are viewing only your own aspirant information.</div>{% endif %}
+{% if list_locked %}<div class="central-lock central-lock-final"><h3>🔒 FINAL ASPIRANT LIST — EDITING LOCKED</h3><p>This application is available for viewing only. No changes can be saved unless a Level 2 administrator unlocks the aspirant list.</p></div>{% endif %}
 {% if self_service and candidate %}<div class="decision-notice decision-{{candidate.approval_status or 'not_submitted'}}"><b>Application status:</b> {% if candidate.approval_status=='approved' %}ACCEPTED{% elif candidate.approval_status=='rejected' %}REJECTED{% elif candidate.approval_status=='pending' %}PENDING APPROVAL{% else %}IN PROGRESS{% endif %}{% if candidate.approval_status == 'not_submitted' %} — your progress is saved. Add the remaining uploads when available.{% elif candidate.approval_status == 'pending' %} — your application is complete and awaiting administrator review. Email, biography, declarations and uploads remain editable during review.{% elif candidate.approval_status == 'approved' %} — your application is accepted for inclusion on the ballot. All fields are locked.{% else %} — your application is not included on the ballot.<br><b>Documents requiring correction:</b>{% if rejection_document_labels %}<ul class="candidate-rejection-list">{% for label in rejection_document_labels %}<li>{{label}}</li>{% endfor %}</ul><span>You may save available corrections progressively.</span>{% else %} Update the editable application details and save your progress.{% endif %}{% endif %}</div>{% endif %}
 {% if self_service and verified_member.geography_verified %}<div class="eligibility-notice"><b>Your verified voter area:</b> {{verified_member.county|replace('_',' ')|title}} · {{verified_member.constituency|replace('_',' ')|title}} · {{verified_member.ward|replace('_',' ')|title}}{% if verified_member.polling_station %}<br><b>Polling station:</b> {{verified_member.polling_station|replace('_',' ')|title}}{% endif %}<br><span>Governor, Deputy Governor, Senator and Woman Representative applications are restricted to this county; MNA to this constituency; and MCA to this ward. President and Deputy President are national.</span></div>{% elif self_service %}<div class="error">Your voter area could not be refreshed. Please log out and sign in again before editing an application tied to an electoral area.</div>{% endif %}
 {% if saved %}<div class="success">Your application progress has been saved successfully. You may return later to add the remaining uploads.</div>{% endif %}
@@ -23,16 +23,16 @@
 <div class=grid>
 <div><label>National ID</label>
 <div class="lookup-row"><input id="national_id" name=national_id inputmode="numeric" autocomplete="off" required {% if self_service %}readonly{% endif %} value="{{candidate.national_id if candidate else (verified_member.national_id if verified_member else '')}}">{% if not self_service %}<button type="button" class="lookup-btn" id="lookup_member_btn">Lookup Member</button>{% endif %}</div>
-<div id="member_lookup_status" class="lookup-status">{% if self_service %}✓ Identity confirmed using your National ID and registered phone number.{% elif candidate %}Member data loaded from saved candidate record.{% else %}Enter the applicant's National ID first. The system will verify membership and confirm that the ID has not already submitted another candidate application.{% endif %}</div>
+<div id="member_lookup_status" class="lookup-status">{% if self_service %}✓ Identity confirmed using your National ID and registered phone number.{% elif candidate %}Member data loaded from saved aspirant record.{% else %}Enter the applicant's National ID first. The system will verify membership and confirm that the ID has not already submitted another aspirant application.{% endif %}</div>
 </div>
 
-<div><label>Candidate ID</label>
+<div><label>Aspirant ID</label>
 {% if candidate %}
 <input value="{{candidate.candidate_id}}" readonly>
 <small class="muted">System-generated ID — cannot be changed.</small>
 {% else %}
 <input value="Generated automatically when saved" readonly>
-<small class="muted">Candidate ID is created automatically after successful member verification and save.</small>
+<small class="muted">Aspirant ID is created automatically after successful member verification and save.</small>
 {% endif %}
 </div>
 
@@ -153,12 +153,12 @@
 <div class="candidate-photo-field">
 <label>Passport Photo</label>
 <input type="file" id="photo_input" accept="image/jpeg,image/png,image/webp,image/*" {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
-<small class="muted">Optional while saving progress. A validated passport photo is required before the application can move to administrator review. Background validation is disabled; the saved portrait must remain readable and show the candidate's face.</small>
+<small class="muted">Optional while saving progress. A validated passport photo is required before the application can move to administrator review. Background validation is disabled; the saved portrait must remain readable and show the aspirant's face.</small>
 <input type="hidden" name="cropped_photo" id="cropped_photo">
 
 <div id="cropper_wrap" class="cropper-wrap" hidden>
   <h3>Crop Passport Photo</h3>
-  <p class="muted">Drag the picture inside the frame and use the zoom slider. Centre the candidate's face. The area inside the frame is exactly what will be saved.</p>
+  <p class="muted">Drag the picture inside the frame and use the zoom slider. Centre the aspirant's face. The area inside the frame is exactly what will be saved.</p>
   <div class="crop-stage">
     <canvas id="crop_canvas" width="400" height="500"></canvas>
   </div>
@@ -220,7 +220,7 @@
     {% endif %}
   </div>
 </div>
-<label>Short Biography</label><textarea name=bio rows=7 placeholder="Candidate biography, experience, priorities, etc." {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>{{candidate.bio if candidate else ''}}</textarea>
+<label>Short Biography</label><textarea name=bio rows=7 placeholder="Aspirant biography, experience, priorities, etc." {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>{{candidate.bio if candidate else ''}}</textarea>
 {% if nomination_fees %}
 <section id="nomination-fee" aria-labelledby="nomination-fee-heading"
          data-fees='{{ nomination_fees|tojson }}' data-date="{{ nomination_fee_date }}">
@@ -483,7 +483,7 @@ async function lookupMember(){
     memberVerified=true;
     updateNominationFee();
     lookupStatus.className='lookup-status lookup-success';
-    lookupStatus.textContent='✓ Registered member found. Candidate registration may continue.';
+    lookupStatus.textContent='✓ Registered member found. Aspirant registration may continue.';
   }catch(e){
     lookupStatus.className='lookup-status lookup-error';
     lookupStatus.textContent='Unable to contact the membership lookup service. Please try again.';

@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Delete Candidate</title>
+<title>Delete Aspirant</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
 <main class="wrap">
 <section class="card">
-  <p><a href="{{ dashboard_url }}">Back to Candidate List</a></p>
-  <h1>Delete Candidate</h1>
+  <p><a href="{{ dashboard_url }}">Back to Aspirant List</a></p>
+  <h1>Delete Aspirant</h1>
   <p><strong>{{ candidate.full_name }}</strong> · {{ candidate.candidate_id }}</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   {% if state.candidate_list_final %}
-    <p>The candidate list is Final. Unlock it before making deletion changes.</p>
+    <p>The aspirant list is Final. Unlock it before making deletion changes.</p>
   {% elif blocked and not (deletion and deletion.state == 'pending' and configured) %}
     {% if not error %}<p>{{ blocked }}</p>{% endif %}
   {% elif not configured %}
@@ -35,7 +35,7 @@
         {% endif %}
         <p><label>Level 2 username <input name="level2_username" required autocomplete="username"></label></p>
         <p><label>Level 2 password <input type="password" name="level2_password" required autocomplete="current-password"></label></p>
-        <button type="submit" name="action" value="approve"{% if blocked %} disabled{% endif %} onclick="return confirm('Permanently delete this candidate application?');">Approve Deletion</button>
+        <button type="submit" name="action" value="approve"{% if blocked %} disabled{% endif %} onclick="return confirm('Permanently delete this aspirant application?');">Approve Deletion</button>
         <button type="submit" name="action" value="decline">Decline Request</button>
       {% else %}
         <p>Send this application to a Level 2 administrator for deletion approval.</p>

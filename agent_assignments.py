@@ -82,7 +82,7 @@ def check_availability(conn, candidate_id, station_key, national_id, membership_
             WHERE national_id=%s""", (national_id,)).fetchall()
     slot=(candidate_id,station_key)
     if any((row["candidate_id"],row["station_key"])!=slot for row in assignments):
-        raise ValueError("This agent already has an assignment. The assigning candidate must release the agent first.")
+        raise ValueError("This agent already has an assignment. The assigning aspirant must release the agent first.")
     owns_official=any(row["verified_at"] for row in assignments)
     if membership_type==OFFICIAL and owns_official:
         return

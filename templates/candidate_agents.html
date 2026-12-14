@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>{{ 'Authorized Candidate Agents' if admin_roster else 'Candidate Agents' }}</title>
+  <title>{{ 'Authorized Aspirant Agents' if admin_roster else 'Aspirant Agents' }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <style>
     .candidate-agents-intro { display: flex; align-items: center; gap: 1rem; }
@@ -28,14 +28,14 @@
 <main class="agents-page card">
   <nav class="portal-card-nav">
     <a href="{{ url_for('main_navigation_dashboard') }}">Main Navigation Dashboard</a>
-    {% if admin_roster %}<a href="{{ url_for('dashboard') }}">Candidate Administration</a>{% else %}
+    {% if admin_roster %}<a href="{{ url_for('dashboard') }}">Aspirant Administration</a>{% else %}
     <a href="{{ url_for('candidate_home') }}">My Application</a>{% endif %}
   </nav>
   {% if admin_roster %}
-    <h1>Authorized Candidate Agents</h1>
-    {% if not error %}<p>Select a county to view its authorized candidate agents. Narrow the list by constituency, ward, polling station, or contest position.</p>{% endif %}
+    <h1>Authorized Aspirant Agents</h1>
+    {% if not error %}<p>Select a county to view its authorized aspirant agents. Narrow the list by constituency, ward, polling station, or contest position.</p>{% endif %}
   {% else %}
-    <h1>Candidate Agents</h1>
+    <h1>Aspirant Agents</h1>
     {% if candidate %}<p class="candidate-agents-intro">{% if candidate.has_photo %}
       <img class="candidate-agents-photo" src="{{ url_for('candidate_photo', candidate_id=candidate.id) }}"
            alt="Portrait of {{ candidate.full_name }}" width="72" height="88">
@@ -87,11 +87,11 @@
     {% if station %}<h2>{{ station.name }}</h2>{% endif %}
     <p>{{ total }} authorized agent{{ '' if total==1 else 's' }}{% if pages>1 %} · Page {{ page }} of {{ pages }}{% endif %}</p>
     <div class="agent-table"><table>
-      <thead><tr><th>Polling station</th><th>Ward</th><th>Constituency</th><th>Contest</th><th>Candidate</th><th>Agent name</th><th>National ID</th><th>Telephone</th></tr></thead>
+      <thead><tr><th>Polling station</th><th>Ward</th><th>Constituency</th><th>Contest</th><th>Aspirant</th><th>Agent name</th><th>National ID</th><th>Telephone</th></tr></thead>
       <tbody>
         {% for location, position, name, agent in roster %}
         <tr><td>{{ location.name }}</td><td>{{ location.labels.ward }}</td><td>{{ location.labels.constituency }}</td><td>{{ position }}</td><td>{{ name }}</td><td>{{ agent.full_name }}</td><td>{{ agent.national_id }}</td><td>{{ agent.phone }}</td></tr>
-        {% else %}<tr><td colspan="8">No authorized candidate agents found for these filters.</td></tr>{% endfor %}
+        {% else %}<tr><td colspan="8">No authorized aspirant agents found for these filters.</td></tr>{% endfor %}
       </tbody>
     </table></div>
     {% if pages>1 %}

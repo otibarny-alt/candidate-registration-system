@@ -17,7 +17,7 @@ def build_pdf(candidate_name, contest, stations, assignments):
     buffer = BytesIO()
     width, height = landscape(A4)
     report = canvas.Canvas(buffer, pagesize=(width, height), pageCompression=1)
-    report.setTitle("Candidate Agent Coverage")
+    report.setTitle("Aspirant Agent Coverage")
     by_station = {row["station_key"]: row for row in assignments}
     coverage = sorted(stations.items(), key=lambda item: (
         *(item[1]["labels"][field].casefold() for field in ("county", "constituency", "ward")),
@@ -38,7 +38,7 @@ def build_pdf(candidate_name, contest, stations, assignments):
         page += 1
         report.setFillColor(colors.HexColor("#162434"))
         report.setFont("Helvetica-Bold", 19)
-        report.drawString(margin, height - 40, "Candidate Agent Coverage")
+        report.drawString(margin, height - 40, "Aspirant Agent Coverage")
         report.setFont("Helvetica", 10)
         report.drawString(margin, height - 58, f"{candidate_name}  |  {contest}")
         report.drawString(margin, height - 75,
@@ -54,7 +54,7 @@ def build_pdf(candidate_name, contest, stations, assignments):
             report.drawString(x + 5, height - 120, label)
             x += size
         report.setFont("Helvetica", 8)
-        report.drawString(margin, 22, "Private candidate report  |  " + generated)
+        report.drawString(margin, 22, "Private aspirant report  |  " + generated)
         report.drawRightString(width - margin, 22, f"Page {page}")
         return height - 128
 
@@ -110,9 +110,9 @@ def email_pdf(recipient, pdf):
     message = EmailMessage()
     message["From"] = sender
     message["To"] = recipient
-    message["Subject"] = "Your candidate agent coverage report"
+    message["Subject"] = "Your aspirant agent coverage report"
     message.set_content("The attached report lists your authorized agents and polling stations that still need an authorized agent.")
-    message.add_attachment(pdf, maintype="application", subtype="pdf", filename="Candidate_Agent_Coverage.pdf")
+    message.add_attachment(pdf, maintype="application", subtype="pdf", filename="Aspirant_Agent_Coverage.pdf")
     context = ssl.create_default_context()
     if implicit_tls:
         client = smtplib.SMTP_SSL(host, port, timeout=12, context=context)

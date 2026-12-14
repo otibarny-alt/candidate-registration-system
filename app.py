@@ -115,7 +115,7 @@ def set_master_membership_type(national_id,membership_type):
     if not MASTER_REGISTER_DATABASE_URL:
         raise RuntimeError("MASTER_REGISTER_DATABASE_URL is not configured.")
     if not national_id:
-        raise ValueError("The candidate has no valid National ID.")
+        raise ValueError("The aspirant has no valid National ID.")
     with psycopg.connect(MASTER_REGISTER_DATABASE_URL,connect_timeout=5) as conn:
         with conn.cursor() as cur:
             cur.execute("ALTER TABLE master_voters ADD COLUMN IF NOT EXISTS membership_type TEXT NOT NULL DEFAULT 'Ordinary Member'")
@@ -342,7 +342,7 @@ with app.app_context():
     try:
         sync_approved_candidate_membership_types()
     except Exception as exc:
-        app.logger.warning("Approved candidate membership types could not be synchronized at startup: %s",exc)
+        app.logger.warning("Approved aspirant membership types could not be synchronized at startup: %s",exc)
 
 def logged_in():
     return bool(session.get("admin"))
@@ -368,17 +368,17 @@ def prevent_cross_party_candidate_session():
         request.endpoint not in {"candidate_logout","candidate_access","candidate_register"} and
         candidate_session_party_code()!=active_candidate_party_code()):
         session.clear()
-        session["candidate_entry_message"]="Party branding changed. Sign in again to open the active party's candidate portal."
+        session["candidate_entry_message"]="Party branding changed. Sign in again to open the active party's aspirant portal."
         return redirect(url_for("candidate_access"))
 
 @app.errorhandler(SQLAlchemyError)
 def candidate_database_error(exc):
     """Keep candidate database outages off the generic white HTTP 500 page."""
-    app.logger.exception("Candidate portal database request failed")
+    app.logger.exception("Aspirant portal database request failed")
     try:db.session.rollback()
     except Exception:pass
     if request.path.startswith("/api/"):
-        return jsonify({"ok":False,"error":"The candidate registration database is temporarily unavailable."}),503
+        return jsonify({"ok":False,"error":"The aspirant registration database is temporarily unavailable."}),503
     return render_template("database_unavailable.html"),503
 
 @app.post("/api/admin/reset-test-data")
@@ -642,7 +642,7 @@ def save_candidate_uploads(c, allowed=None):
 def persist_candidate_progress(c,saved_uploads,errors):
     if candidate_list_is_final():
         db.session.rollback()
-        return render_candidate_form_page(c,error="The candidate list became FINAL while this form was open. Your changes were not saved."),423
+        return render_candidate_form_page(c,error="The aspirant list became FINAL while this form was open. Your changes were not saved."),423
     c.application_date=datetime.now(timezone.utc).isoformat(timespec="seconds")
     db.session.commit()
     if errors:
@@ -1250,7 +1250,7 @@ def public_candidate_applicants():
     if not applicant:
         for key in ("public_gallery_voter_id","public_gallery_voter_name","public_gallery_logout_csrf"):
             session.pop(key,None)
-        session["public_gallery_error"]="An active candidate application is required to view competitors for the current party."
+        session["public_gallery_error"]="An active aspirant application is required to view competitors for the current party."
         return redirect(url_for("public_candidate_applicants_login"))
 
     competitors=[]
@@ -1314,14 +1314,14 @@ def public_candidate_applicants_login():
                     record_candidate_login_failure(client_key)
                     error="The National ID and phone number do not match an active registered voter."
                 elif not competitor_gallery_scope(national_id,active_candidate_party_code())[0]:
-                    error="An active candidate application is required to view competitors for the current party."
+                    error="An active aspirant application is required to view competitors for the current party."
                 else:
                     _CANDIDATE_LOGIN_ATTEMPTS.pop(client_key,None)
                     session["public_gallery_voter_id"]=national_id
                     session.pop("public_gallery_login_csrf",None)
                     return redirect(url_for("public_candidate_applicants"))
             except Exception:
-                app.logger.exception("Public candidate gallery voter login failed")
+                app.logger.exception("Public aspirant gallery voter login failed")
                 error="The voters register could not be checked. Please try again."
     return render_template("public_candidate_applicants_login.html",error=error,csrf_token=token)
 
@@ -1383,7 +1383,7 @@ def candidate_access():
     party_code=active_candidate_party_code()
     if not existing_candidate_for_national_id(national_id,party_code=party_code):
         if request.args.get("next")=="agents":
-            return render_template("candidate_access.html",error="No candidate application was found for this National ID. Agent assignments are available to approved candidates."),404
+            return render_template("candidate_access.html",error="No aspirant application was found for this National ID. Agent assignments are available to approved aspirants."),404
         return render_template("candidate_access.html",error="No aspirant application was found for this National ID. Select New Aspirant Application to apply."),404
     _CANDIDATE_LOGIN_ATTEMPTS.pop(client_key,None)
     session.clear()
@@ -1417,7 +1417,7 @@ def candidate_register():
     party_code=active_candidate_party_code()
     existing=existing_candidate_for_national_id(national_id,party_code=party_code)
     if existing:
-        return render_template("candidate_register.html",error=f"This National ID already has candidate application {existing.candidate_id}. Use View Application Status to open it."),409
+        return render_template("candidate_register.html",error=f"This National ID already has an aspirant application {existing.candidate_id}. Use View Application Status to open it."),409
     if candidate_list_is_final():
         return render_template("candidate_list_final.html"),423
     _CANDIDATE_LOGIN_ATTEMPTS.pop(client_key,None)
@@ -1430,13 +1430,13 @@ def candidate_register():
 @app.get("/odm/candidate/register")
 def odm_candidate_register():
     if active_candidate_party_code()!="ODM":
-        return render_template("candidate_register.html",error="ODM candidate registration is not active. Ask the administrator to select ODM branding first."),409
+        return render_template("candidate_register.html",error="ODM aspirant registration is not active. Ask the administrator to select ODM branding first."),409
     return redirect(url_for("candidate_register"))
 
 @app.get("/uda/candidate/register")
 def uda_candidate_register():
     if active_candidate_party_code()!="UDA":
-        return render_template("candidate_register.html",error="UDA candidate registration is not active. Ask the administrator to select UDA branding first."),409
+        return render_template("candidate_register.html",error="UDA aspirant registration is not active. Ask the administrator to select UDA branding first."),409
     return redirect(url_for("candidate_register"))
 
 @app.get("/candidate/logout")
@@ -1496,12 +1496,12 @@ def candidate_agents():
         return redirect(url_for("candidate_access", next="agents"))
     candidate = editable_candidate_agent_scope(lock=request.method=="POST" and request.form.get("action")!="verify")
     if candidate is None:
-        return render_template("candidate_agents.html", error="An active, approved candidate application is required."),403
+        return render_template("candidate_agents.html", error="An active, approved aspirant application is required."),403
     try:
         directory = polling_stations(COUNTY_MAIN)
         initialize_candidate_agent_store(MASTER_REGISTER_DATABASE_URL)
     except (OSError, ValueError, KeyError, RuntimeError, psycopg.Error):
-        app.logger.exception("Candidate agent register unavailable")
+        app.logger.exception("Aspirant agent register unavailable")
         return render_template("candidate_agents.html", error="The polling-station directory or master voters register is temporarily unavailable."),503
 
     position = next(((label, scope) for key, label, scope in POSITIONS if key==candidate.position), None)
@@ -1560,7 +1560,7 @@ def candidate_agents():
         except psycopg.errors.UniqueViolation:
             errors[station_key]="This agent already has an assignment and must be released first."
         except (RuntimeError, psycopg.Error):
-            app.logger.exception("Candidate agent assignment could not be verified or changed")
+            app.logger.exception("Aspirant agent assignment could not be verified or changed")
             errors[station_key]="The master voters register is temporarily unavailable. Please try again."
             error_status=503
         attempted[station_key] = {"full_name": name, "national_id": national_id,
@@ -1578,7 +1578,7 @@ def candidate_agents():
                 LEFT JOIN master_voters v ON v.national_id=a.national_id AND v.active
                 WHERE a.candidate_id=%s AND a.station_key=ANY(%s)""",(candidate.id,keys)).fetchall() if keys else []
     except (RuntimeError, psycopg.Error):
-        app.logger.exception("Could not load candidate agent assignments")
+        app.logger.exception("Could not load aspirant agent assignments")
         return render_template("candidate_agents.html",error="Agent assignments are temporarily unavailable."),503
     agents = {agent["station_key"]: agent for agent in saved}
     response = app.make_response((render_template(
@@ -1628,7 +1628,7 @@ def email_candidate_agent_report():
     except RuntimeError as exc:
         session["candidate_agents_report_error"]=str(exc)
     except Exception:
-        app.logger.exception("Candidate agent report email failed")
+        app.logger.exception("Aspirant agent report email failed")
         session["candidate_agents_report_error"]="The agent report could not be emailed. Please try again."
     else:
         session["candidate_agents_message"]="The PDF report was emailed to your registered address."
@@ -1642,7 +1642,7 @@ def authorized_candidate_agents():
     try:
         directory = polling_stations(COUNTY_MAIN)
     except (OSError, ValueError, KeyError):
-        app.logger.exception("Authorized candidate agent directory unavailable")
+        app.logger.exception("Authorized aspirant agent directory unavailable")
         return render_template("candidate_agents.html", error="The polling-station directory is temporarily unavailable.", admin_roster=True),503
     filtered, options, selected = filter_agent_stations(directory)
     roster = []
@@ -1765,7 +1765,7 @@ def finalize_candidate_list():
     if not valid_admin_csrf():
         abort(400)
     if not LEVEL2_ADMIN_USERNAME or not LEVEL2_ADMIN_PASSWORD_HASH:
-        session["candidate_admin_error"]="Configure the Level 2 administrator credentials before marking the candidate list Final."
+        session["candidate_admin_error"]="Configure the Level 2 administrator credentials before marking the aspirant list Final."
         return redirect(url_for("dashboard"))
     state=portal_state()
     if not state.candidate_list_final:
@@ -1773,7 +1773,7 @@ def finalize_candidate_list():
         state.locked_at=time.strftime("%Y-%m-%d %H:%M:%S UTC",time.gmtime())
         state.locked_by=AUTH_USERNAME
         db.session.commit()
-    session["candidate_admin_message"]="Candidate list marked FINAL. All registration and application changes are locked."
+    session["candidate_admin_message"]="Aspirant list marked FINAL. All registration and application changes are locked."
     return redirect(url_for("dashboard"))
 
 @app.post("/admin/candidate-list/unlock")
@@ -1791,14 +1791,14 @@ def unlock_candidate_list():
     except (ValueError,TypeError):
         password_ok=False
     if not username_ok or not password_ok:
-        session["candidate_admin_error"]="Level 2 administrator credentials were not accepted. The candidate list remains Final and locked."
+        session["candidate_admin_error"]="Level 2 administrator credentials were not accepted. The aspirant list remains Final and locked."
         return redirect(url_for("dashboard"))
     state=portal_state()
     state.candidate_list_final=False
     state.locked_at=None
     state.locked_by=None
     db.session.commit()
-    session["candidate_admin_message"]="Level 2 administrator unlocked the candidate list. Editing is available again."
+    session["candidate_admin_message"]="Level 2 administrator unlocked the aspirant list. Editing is available again."
     return redirect(url_for("dashboard"))
 
 def candidate_deletion_block(candidate):
@@ -1837,9 +1837,9 @@ def candidate_delete_request(candidate_id):
         if action not in {"request","approve","decline"}:
             abort(400)
         if request.form.get("candidate_code")!=candidate.candidate_id:
-            error="The candidate record changed. Reopen the deletion page."
+            error="The aspirant record changed. Reopen the deletion page."
         elif state.candidate_list_final:
-            error="The candidate list is FINAL. Unlock it before making deletion changes."
+            error="The aspirant list is FINAL. Unlock it before making deletion changes."
         elif blocked and action in {"request","approve"}:
             error=blocked
         elif not configured:
@@ -1895,10 +1895,10 @@ def candidate_delete_request(candidate_id):
                             else:
                                 assigned=CandidateAgent.query.filter_by(candidate_id=candidate.id).first() is not None
                         except (RuntimeError,psycopg.Error):
-                            app.logger.exception("Could not check agent assignments for candidate deletion")
+                            app.logger.exception("Could not check agent assignments for aspirant deletion")
                             error="Agent assignments could not be checked. Try again when the register is available."
                         if assigned:
-                            error="Release this candidate’s agent assignments before approving deletion."
+                            error="Release this aspirant’s agent assignments before approving deletion."
                         if not error:
                             CandidateAgent.query.filter_by(candidate_id=candidate.id).delete(synchronize_session=False)
                             db.session.delete(candidate)
@@ -1908,8 +1908,8 @@ def candidate_delete_request(candidate_id):
                         deletion.reviewed_at=datetime.now(timezone.utc)
                         db.session.commit()
                         session["candidate_admin_message"]=(
-                            "Candidate deleted after Level 2 approval." if action=="approve"
-                            else "Candidate deletion request declined."
+                            "Aspirant deleted after Level 2 approval." if action=="approve"
+                            else "Aspirant deletion request declined."
                         )
                         return redirect(dashboard_url,code=303)
     return render_template("candidate_delete.html",candidate=candidate,deletion=deletion,
@@ -1928,7 +1928,7 @@ def candidate_decision(candidate_id):
     if not valid_admin_csrf():
         abort(400)
     if candidate_list_is_final():
-        session["candidate_admin_error"]="The candidate list is FINAL. Application decisions cannot be changed until a Level 2 administrator unlocks it."
+        session["candidate_admin_error"]="The aspirant list is FINAL. Application decisions cannot be changed until a Level 2 administrator unlocks it."
         return return_to_filtered_dashboard()
     c=Candidate.query.get_or_404(candidate_id)
     if normalized_party_code(c.party_code)!=active_candidate_party_code():
@@ -1954,7 +1954,7 @@ def candidate_decision(candidate_id):
         session["candidate_admin_error"]="Select at least one missing or unacceptable document before rejecting the application."
         return return_to_filtered_dashboard()
     if candidate_list_is_final():
-        session["candidate_admin_error"]="The candidate list became FINAL. The application decision was not changed."
+        session["candidate_admin_error"]="The aspirant list became FINAL. The application decision was not changed."
         return return_to_filtered_dashboard()
     previous_decision=c.approval_status
     previous_rejection_reason=c.rejection_reason
@@ -1971,7 +1971,7 @@ def candidate_decision(candidate_id):
             c.rejection_reason=previous_rejection_reason
             c.rejection_reasons=previous_rejection_reasons
             db.session.commit()
-            session["candidate_admin_error"]="Candidate approval was not saved because the voters register could not be updated: "+str(exc)
+            session["candidate_admin_error"]="Aspirant approval was not saved because the voters register could not be updated: "+str(exc)
             return return_to_filtered_dashboard()
     return return_to_filtered_dashboard()
 
@@ -2007,7 +2007,7 @@ def api_member_lookup():
         return jsonify({
             "ok":False,
             "not_found":True,
-            "error":"National ID not found in the master voters register, Kobo submissions or membership_registration.csv. The applicant must first be registered as a member before candidate registration can continue."
+            "error":"National ID not found in the master voters register, Kobo submissions or membership_registration.csv. The applicant must first be registered as a member before aspirant registration can continue."
         }), 404
 
     existing=existing_candidate_for_national_id(national_id)
@@ -2024,7 +2024,7 @@ def api_member_lookup():
             "candidate_id":existing.candidate_id,
             "position":existing.position,
             "elective_area":area or "",
-            "error":f"This National ID is already registered as candidate {existing.candidate_id} for {existing.position.upper()} in {area or 'the selected electoral area'}. One National ID can submit only one candidate application."
+            "error":f"This National ID is already registered as aspirant {existing.candidate_id} for {existing.position.upper()} in {area or 'the selected electoral area'}. One National ID can submit only one aspirant application."
         }), 409
 
     return jsonify({"ok":True,"member":member})
@@ -2048,7 +2048,7 @@ def candidate_new():
             return redirect(url_for("candidate_edit",candidate_id=existing.id))
     if candidate_list_is_final():
         if logged_in():
-            session["candidate_admin_error"]="The candidate list is FINAL. New registrations are locked."
+            session["candidate_admin_error"]="The aspirant list is FINAL. New registrations are locked."
             return redirect(url_for("dashboard"))
         return render_template("candidate_list_final.html"),423
     if request.method=="GET":
@@ -2058,7 +2058,7 @@ def candidate_new():
 @app.route("/candidate/<int:candidate_id>/edit",methods=["GET","POST"])
 def candidate_edit(candidate_id):
     if logged_in():
-        session["candidate_admin_error"]="Administrators cannot edit candidate details or upload candidate documents. Use Application Decision to accept or reject the application."
+        session["candidate_admin_error"]="Administrators cannot edit aspirant details or upload aspirant documents. Use Application Decision to accept or reject the application."
         return redirect(url_for("dashboard"))
     if not logged_in() and not candidate_logged_in():
         return redirect(url_for("candidate_access"))
@@ -2073,7 +2073,7 @@ def save_candidate(c):
     if logged_in():
         abort(403)
     if candidate_list_is_final():
-        return render_candidate_form_page(c,error="The candidate list is FINAL. No application changes are permitted until a Level 2 administrator unlocks it."),423
+        return render_candidate_form_page(c,error="The aspirant list is FINAL. No application changes are permitted until a Level 2 administrator unlocks it."),423
 
     if c is not None and candidate_logged_in():
         c=Candidate.query.filter_by(id=c.id).populate_existing().with_for_update().first_or_404()
@@ -2146,13 +2146,13 @@ def save_candidate(c):
         )
         return render_candidate_form_page(
             c,
-            error=f"This National ID is already registered as candidate {duplicate.candidate_id} for {duplicate.position.upper()} in {area or 'the selected electoral area'}. One National ID can submit only one candidate application."
+            error=f"This National ID is already registered as aspirant {duplicate.candidate_id} for {duplicate.position.upper()} in {area or 'the selected electoral area'}. One National ID can submit only one aspirant application."
         )
 
     try:
         member=lookup_membership(national_id)
     except requests.RequestException:
-        return render_candidate_form_page(c,error="Unable to contact the membership lookup sources. Candidate was not saved.")
+        return render_candidate_form_page(c,error="Unable to contact the membership lookup sources. Aspirant was not saved.")
     except RuntimeError as e:
         return render_candidate_form_page(c,error=str(e))
 
