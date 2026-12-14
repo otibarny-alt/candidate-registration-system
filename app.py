@@ -1360,7 +1360,7 @@ def candidate_access():
     if not existing_candidate_for_national_id(national_id,party_code=party_code):
         if request.args.get("next")=="agents":
             return render_template("candidate_access.html",error="No candidate application was found for this National ID. Agent assignments are available to approved candidates."),404
-        return render_template("candidate_access.html",error="No candidate application was found for this National ID. Use New Candidate Registration to submit a new application."),404
+        return render_template("candidate_access.html",error="No aspirant application was found for this National ID. Select New Aspirant Application to apply."),404
     _CANDIDATE_LOGIN_ATTEMPTS.pop(client_key,None)
     session.clear()
     session["candidate_national_id"]=national_id
