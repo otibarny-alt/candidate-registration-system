@@ -173,16 +173,30 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
                           preserveAspectRatio=True, anchor="c")
             pdf.restoreState()
             pdf.drawImage(logo, x + 7, top - 38, 36, 36, preserveAspectRatio=True, anchor="c")
-        header_offset = 50 if logo else 0
-        pdf.setFillColor(blue)
-        pdf.rect(x + header_offset, top - 36, card_width - header_offset, 30, fill=1, stroke=0)
-        if logo:
-            pdf.setFillColor(orange)
-            pdf.rect(x, top - 43, card_width, 4, fill=1, stroke=0)
-        pdf.setFillColor(colors.white)
+        header_left = x + (50 if logo else 0)
+        header_right = x + card_width
+        header_width = header_right - header_left
         heading = "POLLING STATION AGENT" if logo else f"{party} | POLLING STATION AGENT"
-        write(heading, x + header_offset + 10, top - 25, 11, bold=True,
-              available=card_width - header_offset - 20)
+        if party == "ODM":
+            pdf.saveState()
+            banner = pdf.beginPath()
+            banner.rect(header_left, top - 36, header_width, 30)
+            pdf.clipPath(banner, stroke=0, fill=0)
+            pdf.linearGradient(header_left, top - 36, header_right, top - 36,
+                               (orange, colors.white, colors.white, blue, blue),
+                               positions=(0, 0.17, 0.71, 0.81, 1))
+            pdf.restoreState()
+            pdf.setFillColor(blue)
+            write(heading, header_left + header_width * 0.18, top - 25, 11, bold=True,
+                  available=header_width * 0.52)
+            pdf.setFillColor(colors.white)
+            pdf.setFont("Helvetica-Bold", 10)
+            pdf.drawRightString(header_right - 7, top - 25, "NECC")
+        else:
+            pdf.setFillColor(blue)
+            pdf.rect(header_left, top - 36, header_width, 30, fill=1, stroke=0)
+            pdf.setFillColor(colors.white)
+            write(heading, header_left + 10, top - 25, 11, bold=True, available=header_width - 20)
 
         body_width = card_width - (88 if portrait else 24)
         if portrait:
