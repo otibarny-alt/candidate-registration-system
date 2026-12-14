@@ -57,7 +57,7 @@
     {% for field in ('county', 'constituency', 'ward') %}
     <label>{{ field|title }}
       <select name="{{ field }}"{% if admin_roster and ((field=='constituency' and not selected.county) or (field=='ward' and not selected.constituency)) %} disabled{% endif %}>
-        <option value="">All {{ 'constituencies' if field=='constituency' else field+'s' }}</option>
+        <option value="">All {{ 'constituencies' if field=='constituency' else 'counties' if field=='county' else 'wards' }}</option>
         {% for key, label in options[field] %}
         <option value="{{ key }}" {% if selected[field]==key %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
@@ -84,6 +84,9 @@
     {% endif %}
     <button type="submit">Apply Filters</button>
   </form>
+  {% if not admin_roster %}
+  <script type="application/json" id="agent-filter-areas">{{ filter_areas|tojson }}</script>
+  {% endif %}
   {% if admin_roster %}
     {% if selected.county %}
     {% if station %}<h2>{{ station.name }}</h2>{% endif %}
@@ -165,6 +168,8 @@ document.querySelectorAll(".agent-form").forEach(form => {
 const filters = document.querySelector("[data-agent-filters]");
 if (filters) {
   const levels = ["county", "constituency", "ward", "station"];
+  const areaData = document.getElementById("agent-filter-areas");
+  const areas = areaData ? JSON.parse(areaData.textContent) : [];
   filters.elements.namedItem("position")?.addEventListener("change", () => filters.requestSubmit());
   levels.forEach((field, index) => {
     filters.elements.namedItem(field)?.addEventListener("change", () => {
@@ -172,7 +177,25 @@ if (filters) {
         const select = filters.elements.namedItem(lower);
         if (select) select.value = "";
       }
-      if (filters.hasAttribute("data-auto-filter")) filters.requestSubmit();
+      if (filters.hasAttribute("data-auto-filter")) {
+        filters.requestSubmit();
+      } else {
+        for (let depth = index + 1; depth < 3; depth++) {
+          const select = filters.elements.namedItem(levels[depth]);
+          const choices = new Map();
+          for (const area of areas) {
+            const matches = levels.slice(0, depth).every((parent, parentIndex) => {
+              const value = filters.elements.namedItem(parent).value;
+              return !value || area[parentIndex][0] === value;
+            });
+            if (matches) choices.set(...area[depth]);
+          }
+          select.length = 1;
+          for (const [key, label] of [...choices].sort((a, b) => a[1].localeCompare(b[1]))) {
+            select.add(new Option(label, key));
+          }
+        }
+      }
     });
   });
 }

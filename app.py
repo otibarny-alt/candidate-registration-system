@@ -1462,14 +1462,14 @@ def editable_candidate_agent_scope(lock=False):
     return query.order_by(Candidate.id).first()
 
 
-def filter_agent_stations(stations):
+def filter_agent_stations(stations, defaults=None):
     remaining = stations
     options = {}
     selected = {}
     for field in AGENT_AREA_FIELDS:
         choices = {station["keys"][field]: station["labels"][field] for station in remaining.values()}
         options[field] = sorted(choices.items(), key=lambda item: item[1].casefold())
-        value = request.args.get(field, "")
+        value = request.args.get(field, (defaults or {}).get(field, ""))
         selected[field] = value if value in choices else ""
         if selected[field]:
             remaining = {key: row for key, row in remaining.items() if row["keys"][field]==value}
@@ -1512,7 +1512,14 @@ def candidate_agents():
     title, scope = position
     agent_scope = "constituency" if candidate.position in {"governor","senator","woman_rep"} else scope
     stations = {key: row for key, row in directory.items() if permitted_station(candidate, row, scope)}
-    filtered, options, selected = filter_agent_stations(stations)
+    contest_fields = AGENT_AREA_FIELDS[:{"national": 0, "county": 1, "constituency": 2, "ward": 3}[scope]]
+    contest_station = next(iter(stations.values()), None)
+    defaults = {field: contest_station["keys"][field] for field in contest_fields} if contest_station else {}
+    filtered, options, selected = filter_agent_stations(stations, defaults)
+    filter_areas = sorted({
+        tuple((row["keys"][field], row["labels"][field]) for field in AGENT_AREA_FIELDS)
+        for row in stations.values()
+    })
     filtered = filtered if scope!="national" or selected["county"] else {}
     ordered = sorted(filtered, key=lambda key: (
         *(filtered[key]["labels"][field].casefold() for field in AGENT_AREA_FIELDS),
@@ -1603,7 +1610,7 @@ def candidate_agents():
     response = app.make_response((render_template(
         "candidate_agents.html", candidate=candidate, contest_title=title, agent_scope=agent_scope,
         stations=[(key, filtered[key]) for key in keys], agents=agents, errors=errors,
-        attempted=attempted, options=options, selected=selected, total=total,
+        attempted=attempted, options=options, selected=selected, total=total, filter_areas=filter_areas,
         page=page, pages=pages, message=message, csrf_token=token, national=scope=="national",
         verified_station=verified_station, report_error=report_error,
     ),error_status if errors else 200))
