@@ -1442,6 +1442,8 @@ def uda_candidate_register():
 @app.get("/candidate/logout")
 def candidate_logout():
     session.clear()
+    if request.args.get("next")=="agents":
+        return redirect(url_for("candidate_access",next="agents"))
     return redirect(url_for("candidate_access"))
 
 AGENT_AREA_FIELDS = ("county", "constituency", "ward")
