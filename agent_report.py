@@ -213,8 +213,15 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
                 pdf.drawImage(necc_logo, right - 63, top - 33, 53, 28,
                               preserveAspectRatio=True, anchor="c", mask="auto")
             pdf.setFillColor(blue)
-            write("ORANGE DEMOCRATIC MOVEMENT", x + 52, top - 22, 10, bold=True,
-                  available=card_width - 121)
+            masthead_center = x + (52 + card_width - 63) / 2
+            masthead_width = card_width - 121
+            write("ORANGE DEMOCRATIC", masthead_center, top - 13, 12, bold=True,
+                  available=masthead_width, centered=True)
+            write("MOVEMENT", masthead_center, top - 24.5, 12, bold=True,
+                  available=masthead_width, centered=True)
+            pdf.setFillColor(colors.HexColor("#AD4C00"))
+            write("Kenya’s Largest Political Party", masthead_center, top - 33.5, 8.5, bold=True,
+                  available=masthead_width, centered=True)
 
             ribbon_left = x + 10
             ribbon_width = card_width - 20
