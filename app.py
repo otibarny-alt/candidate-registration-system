@@ -1555,6 +1555,22 @@ def candidate_agents():
             name=exc.agent_name
             verified_station=station_key
             errors[station_key]=str(exc)
+        except agent_assignments.AgentMissingFromMaster as exc:
+            # The legacy membership sources can confirm a location mismatch.
+            # Only an active master-register record can authorize assignment.
+            errors[station_key]=str(exc)
+            for lookup in (_membership_from_csv, _lookup_membership_kobo):
+                try:
+                    member=lookup(national_id)
+                except (requests.RequestException, RuntimeError, OSError, ValueError):
+                    continue
+                if member:
+                    area_error=agent_assignments.agent_area_message(member,stations[station_key],scope)
+                    if area_error:
+                        errors[station_key]=area_error
+                    else:
+                        errors[station_key]="This National ID exists in the membership register but does not have an active record in the master voters register."
+                    break
         except ValueError as exc:
             errors[station_key]=str(exc)
         except psycopg.errors.UniqueViolation:

@@ -51,6 +51,20 @@ def initialize(conn, read_legacy):
                 VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""", read_legacy())
 
 
+class AgentMissingFromMaster(ValueError):
+    """The master register has no active voter for this ID."""
+
+
+def agent_area_message(voter, station, scope):
+    scope="county" if scope=="national" else scope
+    if permitted_station(SimpleNamespace(**voter), station, scope):
+        return ""
+    label=station["labels"][scope].strip().title()
+    if not str(voter.get(scope) or "").strip():
+        return f"This National ID was found, but registration in {label} {scope} could not be verified."
+    return f"This National ID does not belong to {label} {scope}."
+
+
 def registered_agent(conn, national_id, station, scope, *, lock=False):
     if not re.fullmatch(r"[0-9]{7,8}", national_id):
         raise ValueError("Enter a 7- or 8-digit National ID.")
@@ -59,10 +73,10 @@ def registered_agent(conn, national_id, station, scope, *, lock=False):
                                 county,constituency,ward,membership_type,active,phone
                          FROM master_voters WHERE national_id=%s""" + suffix, (national_id,)).fetchone()
     if not voter or not voter["active"]:
-        raise ValueError("This National ID was not found in the active master voters register.")
-    scope="county" if scope=="national" else scope
-    if not permitted_station(SimpleNamespace(**voter), station, scope):
-        raise ValueError(f"The agent must be registered in the same {scope}: {station['labels'][scope]}.")
+        raise AgentMissingFromMaster("This National ID was not found in the active master voters register.")
+    area_error=agent_area_message(voter,station,scope)
+    if area_error:
+        raise ValueError(area_error)
     name=" ".join((voter["full_name"] or "").split())
     if not name:
         name=" ".join(str(voter[field] or "").strip() for field in ("first_name","middle_name","surname")).strip()
