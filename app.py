@@ -1841,6 +1841,47 @@ def candidate_deletion_block(candidate):
     return ""
 
 
+@app.post("/admin/candidates/<int:candidate_id>/contact")
+def update_candidate_contact(candidate_id):
+    auth = require_login()
+    if auth:
+        return auth
+    if not valid_admin_csrf() or not {"email", "phone"} <= request.form.keys():
+        abort(400)
+
+    party = active_candidate_party_code()
+    state = portal_state(party)
+    state = PortalState.query.filter_by(id=state.id).populate_existing().with_for_update().first_or_404()
+    candidate = Candidate.query.filter_by(id=candidate_id, party_code=party).with_for_update().first_or_404()
+    email = request.form["email"].strip()
+    phone = request.form["phone"].strip()
+    error = None
+    if state.candidate_list_final:
+        error = "Unlock the final aspirant list before editing contact details."
+    elif email != (candidate.email or "").strip() and email and (
+        len(email) > 160 or not re.fullmatch(r"[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+", email, flags=re.ASCII)
+    ):
+        error = "Enter a valid email address."
+    elif phone != (candidate.phone or "").strip() and phone and (
+        len(phone) > 40 or not re.fullmatch(r"\+?[0-9 ()-]+", phone)
+        or not 9 <= len(re.sub(r"[^0-9]", "", phone)) <= 15
+    ):
+        error = "Enter a valid phone number with 9 to 15 digits."
+
+    if error:
+        db.session.rollback()
+        session["candidate_admin_error"] = error
+    else:
+        candidate.email = email
+        candidate.phone = phone
+        db.session.commit()
+        session["candidate_admin_message"] = "Aspirant contact details updated."
+
+    filters = {field: request.args.get(field, "").strip()[:160]
+               for field in ("county", "constituency", "ward", "position")}
+    return redirect(url_for("dashboard", _anchor=f"aspirant-{candidate_id}", **filters), code=303)
+
+
 @app.route("/admin/candidates/<int:candidate_id>/delete", methods=["GET", "POST"])
 def candidate_delete_request(candidate_id):
     auth=require_login()
@@ -2090,7 +2131,7 @@ def candidate_new():
 @app.route("/candidate/<int:candidate_id>/edit",methods=["GET","POST"])
 def candidate_edit(candidate_id):
     if logged_in():
-        session["candidate_admin_error"]="Administrators cannot edit aspirant details or upload aspirant documents. Use Application Decision to accept or reject the application."
+        session["candidate_admin_error"]="Use Edit Contact in the aspirant list to update email or phone. Use Application Decision to accept or reject the application."
         return redirect(url_for("dashboard"))
     if not logged_in() and not candidate_logged_in():
         return redirect(url_for("candidate_access"))

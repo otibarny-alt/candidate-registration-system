@@ -42,7 +42,7 @@
 {% endif %}
 {% if county_selected %}<table><tr><th>Passport Photo</th><th>Aspirant and Contact</th><th>Application / Amendment Date</th><th>Position</th><th>Elective Area</th><th>Record Status</th><th>Actions</th><th>Application Decision</th></tr>
 {% for c in candidates %}
-<tr>
+<tr id="aspirant-{{ c.id }}">
 <td>{% if c.photo %}<img class=thumb src="/candidate-photo/{{c.id}}">{% else %}<span class=muted>No photo</span>{% endif %}</td>
 <td><b>{{c.full_name}}</b><br><span class=muted>{{c.candidate_id}}</span>
 <div class="candidate-contact">
@@ -51,6 +51,19 @@
   <div><strong>National ID</strong> {{ (c.national_id or '')|trim or '—' }}</div>
   <div><strong>Email</strong> {% if email %}<a href="mailto:{{ email|urlencode|replace('%40','@') }}">{{ email }}</a>{% else %}—{% endif %}</div>
   <div><strong>Phone</strong> {% if phone %}<a href="tel:{{ phone|replace(' ','')|replace('-','')|replace('(','')|replace(')','') }}">{{ phone }}</a>{% else %}—{% endif %}</div>
+  {% if not state.candidate_list_final %}
+  <details class="candidate-declarations-dropdown">
+    <summary>Edit Contact</summary>
+    <form method="post" action="{{ url_for('update_candidate_contact', candidate_id=c.id, **selected_filters) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label for="email-{{ c.id }}">Email</label>
+      <input id="email-{{ c.id }}" type="email" name="email" value="{{ email }}" maxlength="160">
+      <label for="phone-{{ c.id }}">Phone</label>
+      <input id="phone-{{ c.id }}" type="tel" name="phone" value="{{ phone }}" maxlength="40">
+      <button type="submit">Save Contact</button>
+    </form>
+  </details>
+  {% endif %}
 </div>
 <details class="candidate-declarations-dropdown">
  <summary>YES/NO Selections</summary>
