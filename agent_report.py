@@ -260,13 +260,13 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
               available=body_width)
         write(station["name"], x + 12, top - (121 if odm else 110), 11, bold=True, max_lines=2, available=body_width)
         area = " / ".join(station["labels"][field] for field in ("ward", "constituency", "county"))
-        write(area, x + 12, top - (148 if odm else 138), 8.5, available=body_width)
-        if not portrait and odm:
-            write(f"{candidate_name} | {contest}", x + 12, top - 161, 9, bold=True)
-        else:
-            if not portrait:
-                write(f"Aspirant: {candidate_name}", x + 12, top - 152, 9)
-            write(contest, x + 12, top - (161 if odm else 167), 9, bold=True)
+        area_offset = (148 if portrait else 143) if odm else 138
+        write(area, x + 12, top - area_offset, 8.5, available=body_width)
+        if not portrait:
+            write(f"Aspirant: {candidate_name}", x + 12, top - (155 if odm else 152), 9)
+        role = f"{contest.upper()} AGENT"
+        write(role, x + 12, top - (167 if odm else 168), 14, bold=True,
+              available=body_width if portrait else card_width - 24)
         pdf.setStrokeColor(orange if odm else blue)
         pdf.setLineWidth(1.5 if odm else 1)
         if odm:
