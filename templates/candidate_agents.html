@@ -30,7 +30,8 @@
   <nav class="portal-card-nav">
     <a href="{{ url_for('main_navigation_dashboard') }}">Main Navigation Dashboard</a>
     {% if admin_roster %}<a href="{{ url_for('dashboard') }}">Aspirant Administration</a>{% else %}
-    <a href="{{ url_for('candidate_home') }}">My Application</a>{% endif %}
+    <a href="{{ url_for('candidate_home') }}">My Application</a>
+    <a href="{{ url_for('candidate_logout') }}">Log Out</a>{% endif %}
   </nav>
   {% if admin_roster %}
     <h1>Authorized Aspirant Agents</h1>
