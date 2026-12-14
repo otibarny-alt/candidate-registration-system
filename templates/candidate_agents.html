@@ -6,6 +6,7 @@
   <title>{{ 'Authorized Aspirant Agents' if admin_roster else 'Aspirant Agents' }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <style>
+    .agent-actions button:disabled { opacity: .5; cursor: not-allowed; }
     .candidate-agents-intro { display: flex; align-items: center; gap: 1rem; }
     .candidate-agents-photo { flex: none; width: 72px; height: 88px; object-fit: contain; border: 1px solid #cbd0d6; border-radius: 8px; background: #f4f6f8; }
 
@@ -107,8 +108,8 @@
     <p>{{ total }} polling stations · Page {{ page }} of {{ pages }}</p>
     {% for key, location in stations %}
       {% set agent = agents.get(key) %}
-      {% set draft = attempted.get(key, agent) %}
-      {% set valid_id = verified_station==key or (key not in attempted and agent and agent.verified_at) %}
+      {% set draft = agent if agent else attempted.get(key) %}
+      {% set valid_id = verified_station==key or (agent and agent.verified_at) %}
       {% set registered_phone = draft.registered_phone if draft and valid_id else '' %}
       <section class="station-agent">
         <h2>{{ location.name }}</h2>
@@ -119,16 +120,16 @@
         <form method="post" class="agent-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="station_key" value="{{ key }}">
-          <label>Agent’s National ID<input name="national_id" value="{{ draft.national_id if draft else '' }}" inputmode="numeric" pattern="[0-9]{7,8}" maxlength="8" required></label>
+          <label>Agent’s National ID<input name="national_id" value="{{ draft.national_id if draft else '' }}" inputmode="numeric" pattern="[0-9]{7,8}" maxlength="8" required{% if agent %} readonly{% endif %}></label>
           <label>Registered name<input data-agent-name value="{{ draft.full_name if draft and (key in attempted or (agent and agent.verified_at)) else '' }}" placeholder="Filled after ID verification" readonly></label>
           <label>Telephone
             <input name="phone" type="tel" value="{{ registered_phone or (draft.phone if valid_id else '') }}"
-                   {% if registered_phone or not valid_id %}readonly{% else %}maxlength="24" required{% endif %}
+                   {% if agent or registered_phone or not valid_id %}readonly{% else %}maxlength="24" required{% endif %}
                    placeholder="{{ 'Enter telephone number' if valid_id and not registered_phone else 'Filled after ID verification' }}">
           </label>
           <div class="agent-actions">
-            <button type="submit" name="action" value="verify" formnovalidate>Verify ID</button>
-            <button type="submit" name="action" value="save">Save Agent</button>
+            <button type="submit" name="action" value="verify" formnovalidate{% if agent %} disabled{% endif %}>Verify ID</button>
+            <button type="submit" name="action" value="save"{% if agent %} disabled{% endif %}>Save Agent</button>
             {% if agent %}<button type="submit" name="action" value="remove" class="agent-remove" formnovalidate
               onclick="return confirm('Release this agent so they can be assigned again?');">Release Agent</button>{% endif %}
           </div>

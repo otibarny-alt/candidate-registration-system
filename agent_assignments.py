@@ -85,7 +85,16 @@ def registered_agent(conn, national_id, station, scope, *, lock=False):
     return name, voter["membership_type"], voter["phone"] or ""
 
 
+def require_empty_assignment(conn, candidate_id, station_key):
+    assigned=conn.execute("""SELECT 1 FROM candidate_agent_assignments
+        WHERE candidate_id=%s AND station_key=%s""",(candidate_id,station_key)).fetchone()
+    if assigned:
+        raise ValueError("Release the saved agent before verifying or saving another agent for this polling station.")
+
+
 def verify(conn, candidate_id, station_key, national_id, station, scope):
+    conn.execute("SELECT pg_advisory_xact_lock_shared(48122702)")
+    require_empty_assignment(conn,candidate_id,station_key)
     name, membership_type, phone=registered_agent(conn, national_id, station, scope)
     check_availability(conn, candidate_id, station_key, national_id, membership_type)
     return name, phone if phone.strip() else ""
@@ -117,8 +126,7 @@ def release(conn, candidate_id, station_key):
 
 def save(conn, candidate_id, station_key, national_id, phone, station, scope):
     conn.execute("SELECT pg_advisory_xact_lock(48122702)")
-    prior=conn.execute("""SELECT national_id FROM candidate_agent_assignments
-        WHERE candidate_id=%s AND station_key=%s""",(candidate_id,station_key)).fetchone()
+    require_empty_assignment(conn,candidate_id,station_key)
     name, membership_type, registered_phone=registered_agent(conn,national_id,station,scope,lock=True)
     check_availability(conn,candidate_id,station_key,national_id,membership_type)
     if registered_phone.strip():
@@ -129,14 +137,9 @@ def save(conn, candidate_id, station_key, national_id, phone, station, scope):
             phone="0"+phone[-9:]
         if not re.fullmatch(r"0[17][0-9]{8}", phone):
             raise AgentPhoneRequired(name)
-    if prior and prior["national_id"]!=national_id:
-        release(conn,candidate_id,station_key)
     conn.execute("""INSERT INTO candidate_agent_assignments
         (candidate_id,station_key,full_name,national_id,phone,updated_at,verified_at)
-        VALUES (%s,%s,%s,%s,%s,NOW(),NOW())
-        ON CONFLICT(candidate_id,station_key) DO UPDATE SET
-        full_name=EXCLUDED.full_name,national_id=EXCLUDED.national_id,phone=EXCLUDED.phone,
-        updated_at=EXCLUDED.updated_at,verified_at=EXCLUDED.verified_at""",
+        VALUES (%s,%s,%s,%s,%s,NOW(),NOW())""",
         (candidate_id,station_key,name,national_id,phone))
     conn.execute("""UPDATE master_voters
                     SET membership_type=%s,
