@@ -1031,6 +1031,25 @@ def _membership_from_master_register(national_id, *, include_inactive=False):
         "membership_source":"postgresql_master_voters",
     }
 
+def membership_demographic(value):
+    value=str(value or "").strip()
+    return "" if value.casefold() in {"none","null","nan","n/a"} else value
+
+
+def fill_membership_demographics(member, national_id):
+    fields=("date_of_birth","gender")
+    missing=[field for field in fields if not membership_demographic(member.get(field))]
+    if not missing:
+        return member
+    # The imported master row can be older than the membership CSV. Use the
+    # matching CSV record for missing demographics, without changing eligibility.
+    try:
+        legacy=_membership_from_csv(national_id) or {}
+    except (RuntimeError, OSError):
+        legacy={}
+    return {**member, **{field:membership_demographic(legacy.get(field)) for field in missing}}
+
+
 def lookup_membership(national_id, *, reject_inactive=False):
     """Use master_voters first, then retain eligible pre-migration Kobo members."""
     if MASTER_REGISTER_DATABASE_URL:
@@ -1041,7 +1060,7 @@ def lookup_membership(national_id, *, reject_inactive=False):
                 raise RuntimeError("Unable to contact the new master voters register. Please try again.") from exc
             member=None
         if member:
-            return None if member.get("active") is False else member
+            return None if member.get("active") is False else fill_membership_demographics(member,national_id)
     elif MASTER_REGISTER_STRICT:
         raise RuntimeError("MASTER_REGISTER_DATABASE_URL is not configured in Render.")
     live_error=None
@@ -1049,7 +1068,7 @@ def lookup_membership(national_id, *, reject_inactive=False):
         member=_lookup_membership_kobo(national_id)
         if member:
             member["membership_source"]="kobo_submission"
-            return member
+            return fill_membership_demographics(member,national_id)
     except Exception as exc:
         live_error=exc
     member=_membership_from_csv(national_id)
@@ -1106,7 +1125,10 @@ def render_candidate_form_page(candidate=None, **context):
     # Candidates who remained logged in across the V1.13 deployment have an
     # older session without voter-area fields. Refresh it transparently instead
     # of allowing an Undefined value to trigger an HTTP 500 in the template.
-    if self_service and candidate_logged_in() and not verified_member["geography_verified"]:
+    if self_service and candidate_logged_in() and (
+        not verified_member["geography_verified"] or
+        any(not membership_demographic(verified_member.get(field)) for field in ("date_of_birth","gender"))
+    ):
         try:
             refreshed=lookup_membership(candidate_session_national_id())
             if refreshed and (
@@ -1132,6 +1154,8 @@ def render_candidate_form_page(candidate=None, **context):
         positions=POSITIONS,
         self_service=self_service,
         verified_member=verified_member,
+        register_date_of_birth=membership_demographic(verified_member.get("date_of_birth")),
+        register_gender=membership_demographic(verified_member.get("gender")),
         list_locked=list_locked,
         pdf_documents=PDF_DOCUMENTS,
         nomination_fees=ODM_NOMINATION_FEES if normalized_party_code(
