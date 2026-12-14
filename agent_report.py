@@ -139,7 +139,7 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
     blue = colors.HexColor("#123D73" if logo else "#172433")
     orange = colors.HexColor("#F58220")
 
-    def write(text, x, y, size, bold=False, max_lines=1, available=None):
+    def write(text, x, y, size, bold=False, max_lines=1, available=None, centered=False):
         font = "Helvetica-Bold" if bold else "Helvetica"
         available = available if available is not None else card_width - 24
         lines = simpleSplit(text, font, size, available)
@@ -147,9 +147,11 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
             size -= 0.5
             lines = simpleSplit(text, font, size, available)
         pdf.setFont(font, size)
+        draw = pdf.drawCentredString if centered else pdf.drawString
         for line in lines:
-            pdf.drawString(x, y, line)
+            draw(x, y, line)
             y -= size + 2
+        return y
 
     for index, (station, agent) in enumerate(authorized):
         slot = index % 8
@@ -182,21 +184,25 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
         write(heading, x + header_offset + 10, top - 25, 11, bold=True,
               available=card_width - header_offset - 20)
 
-        body_width = card_width - (80 if portrait else 24)
+        body_width = card_width - (88 if portrait else 24)
         if portrait:
             photo_x = x + card_width - 58
             pdf.drawImage(portrait, photo_x, top - 112, 46, 58)
             pdf.setStrokeColor(blue)
             pdf.rect(photo_x, top - 112, 46, 58, fill=0, stroke=1)
             pdf.setFillColor(blue)
-            pdf.setFont("Helvetica", 7)
-            pdf.drawCentredString(photo_x + 23, top - 122, "Aspirant")
+            write(candidate_name, photo_x + 23, top - 123, 8, bold=True,
+                  max_lines=3, available=66, centered=True)
         pdf.setFillColor(blue)
-        write(agent["full_name"], x + 12, top - 62, 14, bold=True, max_lines=2, available=body_width)
-        write(station["name"], x + 12, top - 94, 11, bold=True, max_lines=2, available=body_width)
+        name_bottom = write(agent["full_name"], x + 12, top - 60, 14, bold=True,
+                            max_lines=2, available=body_width)
+        write(f"National ID: {agent['national_id']}", x + 12, name_bottom + 1, 9,
+              available=body_width)
+        write(station["name"], x + 12, top - 110, 11, bold=True, max_lines=2, available=body_width)
         area = " / ".join(station["labels"][field] for field in ("ward", "constituency", "county"))
-        write(area, x + 12, top - 125, 8.5, available=body_width)
-        write(f"Aspirant: {candidate_name}", x + 12, top - 141, 9, max_lines=2)
+        write(area, x + 12, top - 138, 8.5, available=body_width)
+        if not portrait:
+            write(f"Aspirant: {candidate_name}", x + 12, top - 152, 9)
         write(contest, x + 12, top - 167, 9, bold=True)
         pdf.setStrokeColor(blue)
         pdf.rect(x, top - card_height, card_width, card_height, fill=0, stroke=1)
