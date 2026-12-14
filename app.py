@@ -1636,6 +1636,8 @@ def email_candidate_agent_report():
     if contest is None:
         abort(409)
     title,scope=contest
+    badges = request.form.get("document") == "badges"
+    document_label = "agent badges" if badges else "agent report"
     try:
         stations={key: station for key,station in polling_stations(COUNTY_MAIN).items()
                   if permitted_station(candidate,station,scope)}
@@ -1649,15 +1651,19 @@ def email_candidate_agent_report():
                   FROM candidate_agent_assignments a
                   LEFT JOIN master_voters v ON v.national_id=a.national_id
                   WHERE a.candidate_id=%s""",(candidate.id,)).fetchall()
-        pdf=agent_report.build_pdf(candidate.full_name,title,stations,agents)
-        agent_report.email_pdf(recipient,pdf)
+        if badges:
+            pdf = agent_report.build_badges_pdf(candidate.full_name, title, stations, agents,
+                                                candidate_session_party_code())
+        else:
+            pdf = agent_report.build_pdf(candidate.full_name, title, stations, agents)
+        agent_report.email_pdf(recipient, pdf, badges=badges)
     except RuntimeError as exc:
         session["candidate_agents_report_error"]=str(exc)
     except Exception:
-        app.logger.exception("Aspirant agent report email failed")
-        session["candidate_agents_report_error"]="The agent report could not be emailed. Please try again."
+        app.logger.exception("Aspirant %s email failed", document_label)
+        session["candidate_agents_report_error"]=f"Your {document_label} could not be emailed. Please try again."
     else:
-        session["candidate_agents_message"]="The PDF report was emailed to your registered address."
+        session["candidate_agents_message"]=f"Your {document_label} PDF was emailed to your registered address."
     return redirect(url_for("candidate_agents"),code=303)
 
 

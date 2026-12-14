@@ -50,7 +50,8 @@
   <form method="post" action="{{ url_for('email_candidate_agent_report') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit">Email My Agent Report</button>
-    <p>The PDF covers your entire contest area and is sent to your registered email address.</p>
+    <button type="submit" name="document" value="badges">Email My Agent Badges</button>
+    <p>Both PDFs cover your entire contest area and go to your registered email address. The A4 badge PDF includes one badge per polling station with an authorized agent.</p>
   </form>
   {% endif %}
   <form method="get" class="agent-filters" data-agent-filters{% if admin_roster %} data-auto-filter{% endif %}>

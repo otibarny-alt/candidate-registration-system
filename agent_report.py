@@ -13,11 +13,7 @@ from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
 
 
-def build_pdf(candidate_name, contest, stations, assignments):
-    buffer = BytesIO()
-    width, height = landscape(A4)
-    report = canvas.Canvas(buffer, pagesize=(width, height), pageCompression=1)
-    report.setTitle("Aspirant Agent Coverage")
+def station_coverage(stations, assignments):
     by_station = {row["station_key"]: row for row in assignments}
     coverage = sorted(stations.items(), key=lambda item: (
         *(item[1]["labels"][field].casefold() for field in ("county", "constituency", "ward")),
@@ -25,6 +21,15 @@ def build_pdf(candidate_name, contest, stations, assignments):
     ))
     authorized = [(station, by_station[key]) for key, station in coverage
                   if key in by_station and by_station[key]["authorized"]]
+    return by_station, coverage, authorized
+
+
+def build_pdf(candidate_name, contest, stations, assignments):
+    buffer = BytesIO()
+    width, height = landscape(A4)
+    report = canvas.Canvas(buffer, pagesize=(width, height), pageCompression=1)
+    report.setTitle("Aspirant Agent Coverage")
+    by_station, coverage, authorized = station_coverage(stations, assignments)
     gaps = [(station, by_station.get(key)) for key, station in coverage
             if key not in by_station or not by_station[key]["authorized"]]
     generated = datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%d %b %Y, %H:%M EAT")
@@ -99,7 +104,60 @@ def build_pdf(candidate_name, contest, stations, assignments):
     return buffer.getvalue()
 
 
-def email_pdf(recipient, pdf):
+def build_badges_pdf(candidate_name, contest, stations, assignments, party):
+    _, _, authorized = station_coverage(stations, assignments)
+    if not authorized:
+        raise RuntimeError("There are no authorized agents to print badges for.")
+
+    buffer = BytesIO()
+    width, height = A4
+    pdf = canvas.Canvas(buffer, pagesize=A4, pageCompression=1)
+    pdf.setTitle("Polling Station Agent Badges")
+    margin, gap = 28, 12
+    card_width = (width - 2 * margin - gap) / 2
+    card_height = 175
+
+    def write(text, x, y, size, bold=False, max_lines=1):
+        font = "Helvetica-Bold" if bold else "Helvetica"
+        available = card_width - 24
+        lines = simpleSplit(text, font, size, available)
+        while len(lines) > max_lines or any(pdf.stringWidth(line, font, size) > available for line in lines):
+            size -= 0.5
+            lines = simpleSplit(text, font, size, available)
+        pdf.setFont(font, size)
+        for line in lines:
+            pdf.drawString(x, y, line)
+            y -= size + 2
+
+    for index, (station, agent) in enumerate(authorized):
+        slot = index % 8
+        if slot == 0:
+            if index:
+                pdf.showPage()
+            pdf.setFont("Helvetica", 9)
+            pdf.drawString(margin, height - 27, "Print on A4 at actual size and cut along the badge borders.")
+            pdf.drawRightString(width - margin, height - 27, f"Page {index // 8 + 1} of {(len(authorized) + 7) // 8}")
+
+        x = margin + (slot % 2) * (card_width + gap)
+        top = height - 42 - (slot // 2) * (card_height + gap)
+        pdf.setStrokeColor(colors.HexColor("#64748b"))
+        pdf.rect(x, top - card_height, card_width, card_height)
+        pdf.setFillColor(colors.HexColor("#172433"))
+        pdf.rect(x, top - 28, card_width, 28, fill=1, stroke=0)
+        pdf.setFillColor(colors.white)
+        write(f"{party} | POLLING STATION AGENT", x + 12, top - 18, 11, bold=True)
+        pdf.setFillColor(colors.HexColor("#172433"))
+        write(agent["full_name"], x + 12, top - 49, 15, bold=True, max_lines=2)
+        write(station["name"], x + 12, top - 87, 12, bold=True, max_lines=2)
+        area = " / ".join(station["labels"][field] for field in ("ward", "constituency", "county"))
+        write(area, x + 12, top - 119, 9)
+        write(f"Aspirant: {candidate_name}", x + 12, top - 139, 10, max_lines=2)
+        write(contest, x + 12, top - 165, 10, bold=True)
+    pdf.save()
+    return buffer.getvalue()
+
+
+def email_pdf(recipient, pdf, *, badges=False):
     host = os.getenv("SMTP_HOST", "").strip()
     username = os.getenv("SMTP_USERNAME", "").strip()
     sender = os.getenv("SMTP_FROM_EMAIL", username).strip()
@@ -110,9 +168,15 @@ def email_pdf(recipient, pdf):
     message = EmailMessage()
     message["From"] = sender
     message["To"] = recipient
-    message["Subject"] = "Your aspirant agent coverage report"
-    message.set_content("The attached report lists your authorized agents and polling stations that still need an authorized agent.")
-    message.add_attachment(pdf, maintype="application", subtype="pdf", filename="Aspirant_Agent_Coverage.pdf")
+    if badges:
+        message["Subject"] = "Your printable polling station agent badges"
+        message.set_content("Print the attached badges on A4 at actual size, then cut along the borders. Each badge is for the polling station printed on it.")
+        filename = "Polling_Station_Agent_Badges.pdf"
+    else:
+        message["Subject"] = "Your aspirant agent coverage report"
+        message.set_content("The attached report lists your authorized agents and polling stations that still need an authorized agent.")
+        filename = "Aspirant_Agent_Coverage.pdf"
+    message.add_attachment(pdf, maintype="application", subtype="pdf", filename=filename)
     context = ssl.create_default_context()
     if implicit_tls:
         client = smtplib.SMTP_SSL(host, port, timeout=12, context=context)
