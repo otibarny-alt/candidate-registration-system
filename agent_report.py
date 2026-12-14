@@ -118,11 +118,12 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
     pdf.setTitle("Polling Station Agent Badges")
     margin, gap = 28, 12
     card_width = (width - 2 * margin - gap) / 2
-    card_height = 175
+    odm = party == "ODM"
+    card_height = 184 if odm else 175
 
     logo = None
     necc_logo = None
-    if party == "ODM":
+    if odm:
         logo_path = Path(__file__).with_name("static") / "odm_agent_badge_logo.jpg"
         try:
             with Image.open(logo_path) as source:
@@ -143,8 +144,10 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
                                                     (180, 225)))
         except (OSError, ValueError, Image.DecompressionBombError):
             pass
-    blue = colors.HexColor("#123D73" if logo else "#172433")
-    orange = colors.HexColor("#F58220")
+    blue = colors.HexColor("#082962" if odm else "#172433")
+    bright_blue = colors.HexColor("#1453A0")
+    gold = colors.HexColor("#FFB52F")
+    orange = colors.HexColor("#F76C08")
 
     def write(text, x, y, size, bold=False, max_lines=1, available=None, centered=False):
         font = "Helvetica-Bold" if bold else "Helvetica"
@@ -171,70 +174,98 @@ def build_badges_pdf(candidate_name, contest, stations, assignments, party, *, p
 
         x = margin + (slot % 2) * (card_width + gap)
         top = height - 42 - (slot // 2) * (card_height + gap)
+        bottom = top - card_height
+        right = x + card_width
         pdf.setFillColor(colors.white)
-        pdf.rect(x, top - card_height, card_width, card_height, fill=1, stroke=0)
-        if logo:
+        if odm:
+            pdf.roundRect(x, bottom, card_width, card_height, 10, fill=1, stroke=0)
             pdf.saveState()
-            pdf.setFillAlpha(0.12)
-            pdf.drawImage(logo, x + (card_width - 102) / 2, top - 154, 102, 102,
-                          preserveAspectRatio=True, anchor="c")
+            outline = pdf.beginPath()
+            outline.roundRect(x, bottom, card_width, card_height, 10)
+            pdf.clipPath(outline, stroke=0, fill=0)
+
+            for color, left, crest, dip, end in (
+                (orange, 15, 3, 4, 17),
+                (gold, 12, 5, 1, 14),
+                (bright_blue, 7, 26, -7, 10),
+                (blue, 4, 21, -9, 7),
+            ):
+                wave = pdf.beginPath()
+                wave.moveTo(x, bottom + left)
+                wave.curveTo(x + card_width * 0.35, bottom + crest,
+                             x + card_width * 0.68, bottom + dip, right, bottom + end)
+                wave.lineTo(right, bottom)
+                wave.lineTo(x, bottom)
+                wave.close()
+                pdf.setFillColor(color)
+                pdf.drawPath(wave, fill=1, stroke=0)
             pdf.restoreState()
-            pdf.drawImage(logo, x + 7, top - 38, 36, 36, preserveAspectRatio=True, anchor="c")
-        header_left = x + (50 if logo else 0)
-        header_right = x + card_width
-        header_width = header_right - header_left
-        heading = "POLLING STATION AGENT" if logo else f"{party} | POLLING STATION AGENT"
-        if party == "ODM":
-            pdf.saveState()
-            banner = pdf.beginPath()
-            banner.rect(header_left, top - 36, header_width, 30)
-            pdf.clipPath(banner, stroke=0, fill=0)
-            pdf.linearGradient(header_left, top - 36, header_right, top - 36,
-                               (orange, colors.white, colors.white, blue, blue),
-                               positions=(0, 0.17, 0.71, 0.81, 1))
-            pdf.restoreState()
-            title_x = header_left + 6
-            title_right = header_right - (58 if necc_logo else 6)
-            pdf.setFillColor(blue)
-            title = pdf.beginText(title_x, top - 26)
-            title.setFont("Helvetica-Bold", 14)
-            heading_width = pdf.stringWidth(heading, "Helvetica-Bold", 14)
-            title.setHorizScale(min(100, 100 * (title_right - title_x) / heading_width))
-            title.textLine(heading)
-            pdf.drawText(title)
+
+            if logo:
+                pdf.saveState()
+                pdf.setFillAlpha(0.10)
+                pdf.drawImage(logo, x + (card_width - 96) / 2, top - 151, 96, 96,
+                              preserveAspectRatio=True, anchor="c")
+                pdf.restoreState()
+                pdf.drawImage(logo, x + 9, top - 36, 35, 33,
+                              preserveAspectRatio=True, anchor="c")
             if necc_logo:
-                pdf.drawImage(necc_logo, header_right - 54, top - 34, 50, 26,
+                pdf.drawImage(necc_logo, right - 63, top - 33, 53, 28,
                               preserveAspectRatio=True, anchor="c", mask="auto")
-            pdf.setFillColor(orange)
-            pdf.rect(x, top - 43, card_width, 3, fill=1, stroke=0)
-        else:
             pdf.setFillColor(blue)
-            pdf.rect(header_left, top - 36, header_width, 30, fill=1, stroke=0)
+            write("ORANGE DEMOCRATIC MOVEMENT", x + 52, top - 22, 10, bold=True,
+                  available=card_width - 121)
+
+            ribbon_left = x + 10
+            ribbon_width = card_width - 20
+            pdf.setFillColor(orange)
+            pdf.rect(x, top - 51, card_width, 3, fill=1, stroke=0)
+            pdf.setFillColor(blue)
+            pdf.setStrokeColor(orange)
+            pdf.setLineWidth(1.5)
+            pdf.roundRect(ribbon_left, top - 57, ribbon_width, 21, 7, fill=1, stroke=1)
             pdf.setFillColor(colors.white)
-            write(heading, header_left + 10, top - 25, 11, bold=True, available=header_width - 20)
+            write("POLLING STATION AGENT", x + card_width / 2, top - 51, 15,
+                  bold=True, available=ribbon_width - 16, centered=True)
+        else:
+            pdf.rect(x, bottom, card_width, card_height, fill=1, stroke=0)
+            pdf.setFillColor(blue)
+            pdf.rect(x, top - 36, card_width, 30, fill=1, stroke=0)
+            pdf.setFillColor(colors.white)
+            write(f"{party} | POLLING STATION AGENT", x + 10, top - 25, 11, bold=True)
 
         body_width = card_width - (88 if portrait else 24)
         if portrait:
             photo_x = x + card_width - 58
-            pdf.drawImage(portrait, photo_x, top - 112, 46, 58)
-            pdf.setStrokeColor(blue)
-            pdf.rect(photo_x, top - 112, 46, 58, fill=0, stroke=1)
+            photo_bottom = top - (124 if odm else 112)
+            pdf.drawImage(portrait, photo_x, photo_bottom, 46, 58)
+            pdf.setStrokeColor(orange if odm else blue)
+            pdf.setLineWidth(1.3)
+            pdf.rect(photo_x, photo_bottom, 46, 58, fill=0, stroke=1)
             pdf.setFillColor(blue)
-            write(candidate_name, photo_x + 23, top - 123, 8, bold=True,
+            write(candidate_name, photo_x + 23, photo_bottom - 10, 8, bold=True,
                   max_lines=3, available=66, centered=True)
-        pdf.setFillColor(blue)
-        name_bottom = write(agent["full_name"], x + 12, top - 60, 14, bold=True,
+        pdf.setFillColor(orange if odm else blue)
+        name_bottom = write(agent["full_name"], x + 12, top - (76 if odm else 60), 14, bold=True,
                             max_lines=2, available=body_width)
+        pdf.setFillColor(blue)
         write(f"National ID: {agent['national_id']}", x + 12, name_bottom + 1, 9,
               available=body_width)
-        write(station["name"], x + 12, top - 110, 11, bold=True, max_lines=2, available=body_width)
+        write(station["name"], x + 12, top - (121 if odm else 110), 11, bold=True, max_lines=2, available=body_width)
         area = " / ".join(station["labels"][field] for field in ("ward", "constituency", "county"))
-        write(area, x + 12, top - 138, 8.5, available=body_width)
-        if not portrait:
-            write(f"Aspirant: {candidate_name}", x + 12, top - 152, 9)
-        write(contest, x + 12, top - 167, 9, bold=True)
-        pdf.setStrokeColor(blue)
-        pdf.rect(x, top - card_height, card_width, card_height, fill=0, stroke=1)
+        write(area, x + 12, top - (148 if odm else 138), 8.5, available=body_width)
+        if not portrait and odm:
+            write(f"{candidate_name} | {contest}", x + 12, top - 161, 9, bold=True)
+        else:
+            if not portrait:
+                write(f"Aspirant: {candidate_name}", x + 12, top - 152, 9)
+            write(contest, x + 12, top - (161 if odm else 167), 9, bold=True)
+        pdf.setStrokeColor(orange if odm else blue)
+        pdf.setLineWidth(1.5 if odm else 1)
+        if odm:
+            pdf.roundRect(x, bottom, card_width, card_height, 10, fill=0, stroke=1)
+        else:
+            pdf.rect(x, bottom, card_width, card_height, fill=0, stroke=1)
     pdf.save()
     return buffer.getvalue()
 
