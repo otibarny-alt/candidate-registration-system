@@ -2415,6 +2415,29 @@ def api_internal_station_agents():
     return jsonify(ok=True, agents=roster), 200, {"Cache-Control": "private, no-store"}
 
 
+@app.get("/api/internal/winner-candidates")
+def api_internal_winner_candidates():
+    token = request.headers.get("Authorization", "")
+    expected = "Bearer " + CANDIDATE_ELIGIBILITY_TOKEN
+    if not CANDIDATE_ELIGIBILITY_TOKEN or not hmac.compare_digest(token.encode(), expected.encode()):
+        abort(403)
+    party = request.args.get("party_code", "")
+    position = request.args.get("position", "")
+    if party != active_candidate_party_code():
+        abort(409)
+    if position not in {"governor", "senator", "woman_rep", "mna", "mca"}:
+        abort(400)
+    fields = (Candidate.candidate_id, Candidate.full_name, Candidate.email,
+              Candidate.county, Candidate.constituency, Candidate.ward)
+    rows = Candidate.query.filter_by(party_code=party, position=position, status="active",
+                                     approval_status="approved").filter(
+        Candidate.photo.isnot(None), Candidate.photo_validated.is_(True)
+    ).with_entities(*fields).all()
+    return jsonify(party_code=party, position=position, results=[dict(row._mapping) for row in rows]), 200, {
+        "Cache-Control": "private, no-store"
+    }
+
+
 @app.get("/api/candidates")
 def api_candidates():
     party_code=normalized_party_code(request.args.get("party_code") or active_candidate_party_code())
