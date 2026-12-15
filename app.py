@@ -2486,5 +2486,26 @@ def api_candidates_position(position):
     out.sort(key=lambda x:x["full_name"])
     return jsonify({"party_code":party_code,"position":position,"results":out})
 
+from system_usage import install_usage_tracking
+
+def _usage_active_services(response):
+    services=set()
+    if session.get("candidate_national_id"):
+        if request.endpoint in {"candidate_access","candidate_register"} and response.status_code==302 and request.args.get("next")!="agents":
+            session["_usage_aspirant_registration"]=True
+        if request.endpoint in {"candidate_home","candidate_new","candidate_edit"} and response.status_code==200:
+            session["_usage_aspirant_registration"]=True
+        if request.endpoint=="candidate_agents" and response.status_code==200:
+            session["_usage_agent_assignment"]=True
+        if session.get("_usage_aspirant_registration"):
+            services.add("aspirants_registration")
+        if session.get("_usage_agent_assignment"):
+            services.add("agent_assignment")
+    if session.get("public_gallery_voter_id"):
+        services.add("registered_aspirants")
+    return services
+
+install_usage_tracking(app,("aspirants_registration","agent_assignment","registered_aspirants"),_usage_active_services)
+
 if __name__=="__main__":
     app.run(host="0.0.0.0",port=int(os.getenv("PORT","5000")))
