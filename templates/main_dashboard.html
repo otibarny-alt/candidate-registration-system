@@ -103,7 +103,7 @@
  <p class="nav-download-row"><a class="nav-download" href="{{ url_for('download_android_app') }}">Download ODM Android App</a></p>
  <div class="nav-accordions">
  {% for group_name,items in groups %}
- <details class="nav-group" {% if loop.first %}open{% endif %}>
+ <details class="nav-group">
   <summary><span>{{ group_name }}</span><small>{{ items|length }} services</small></summary>
   <div class="nav-grid">
    {% for item in items %}<a class="nav-tile" href="{{ item.url }}" target="_blank" rel="noopener noreferrer"><span class="nav-icon">{{ item.icon }}</span><h3>{{ item.title }}</h3><p>{{ item.description }}</p><span class="nav-open">Open in new tab ↗</span></a>{% endfor %}
