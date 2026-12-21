@@ -203,6 +203,7 @@ class Candidate(db.Model):
     id=db.Column(db.Integer,primary_key=True)
     candidate_id=db.Column(db.String(80),unique=True,nullable=False,index=True)
     party_code=db.Column(db.String(10),nullable=False,default="ODM",index=True)
+    principal_aspirant_id=db.Column(db.String(80),index=True)
     full_name=db.Column(db.String(180),nullable=False)
     national_id=db.Column(db.String(40))
     phone=db.Column(db.String(40))
@@ -283,6 +284,9 @@ with app.app_context():
     # create_all() does not add columns to an existing Render PostgreSQL table.
     # Apply this small, backwards-compatible migration during deployment.
     candidate_columns={column["name"] for column in inspect(db.engine).get_columns("candidate")}
+    if "principal_aspirant_id" not in candidate_columns:
+        db.session.execute(text("ALTER TABLE candidate ADD COLUMN principal_aspirant_id VARCHAR(80)"))
+    db.session.execute(text("CREATE INDEX IF NOT EXISTS idx_candidate_principal_aspirant_id ON candidate (principal_aspirant_id)"))
     if "party_code" not in candidate_columns:
         db.session.execute(text("ALTER TABLE candidate ADD COLUMN party_code VARCHAR(10) NOT NULL DEFAULT 'ODM'"))
     db.session.execute(text("UPDATE candidate SET party_code='ODM' WHERE party_code IS NULL OR party_code=''"))
@@ -459,6 +463,76 @@ def phone_key(value):
     digits=re.sub(r"\D+","",str(value or ""))
     return digits[-9:] if len(digits)>=9 else digits
 
+DEPUTY_PRINCIPALS = {"deputy_governor": "governor", "deputy_president": "president"}
+
+
+def lock_aspirant_updates():
+    # All contact and running-mate writes use the same transaction lock.
+    if db.engine.dialect.name == "postgresql":
+        db.session.execute(text("SELECT pg_advisory_xact_lock(106094, 21)"))
+    elif db.engine.dialect.name == "sqlite":
+        db.session.execute(text("UPDATE candidate SET id=id WHERE 1=0"))
+
+
+def contact_phone_key(value):
+    digits = re.sub(r"\D", "", value or "")
+    if digits.startswith("00254") and len(digits) == 14:
+        return digits[5:]
+    if digits.startswith("254") and len(digits) == 12:
+        return digits[3:]
+    if digits.startswith("0") and len(digits) == 10:
+        return digits[1:]
+    return digits
+
+
+def aspirant_contact_error(candidate_id, phone, email):
+    phone_value = contact_phone_key(phone)
+    email_value = (email or "").strip().casefold()
+    rows = db.session.query(Candidate.id, Candidate.phone, Candidate.email)
+    for other_id, other_phone, other_email in rows:
+        if other_id == candidate_id:
+            continue
+        if phone_value and phone_value == contact_phone_key(other_phone):
+            return "This phone number is already used by another aspirant."
+        if email_value and email_value == (other_email or "").strip().casefold():
+            return "This email address is already used by another aspirant."
+    return None
+
+
+def validate_deputy_link(c, value, require_accepted=False):
+    principal_position = DEPUTY_PRINCIPALS.get(c.position)
+    if not principal_position:
+        return None
+    code = str(value or "").strip().upper()
+    principal = Candidate.query.filter_by(candidate_id=code, party_code=c.party_code,
+                                          position=principal_position, status="active").first()
+    if not principal or (principal_position == "governor" and norm(principal.county) != norm(c.county)):
+        raise ValueError("Enter the Aspirant ID of your running mate for the same party and electoral area.")
+    if require_accepted and principal.approval_status != "approved":
+        raise ValueError("Accept the principal aspirant before accepting the deputy.")
+    duplicate = Candidate.query.filter_by(principal_aspirant_id=code, status="active", position=c.position).filter(
+        Candidate.id != c.id, Candidate.approval_status != "rejected").first()
+    if duplicate:
+        raise ValueError("This aspirant already has a deputy application linked to their ticket.")
+    return code
+
+
+def ballot_running_mates(rows):
+    principals = {row.candidate_id: row for row in rows if row.position in DEPUTY_PRINCIPALS.values()}
+    mates = {}
+    for deputy in rows:
+        principal = principals.get(deputy.principal_aspirant_id)
+        if not principal or DEPUTY_PRINCIPALS.get(deputy.position) != principal.position:
+            continue
+        if principal.position == "governor" and norm(deputy.county) != norm(principal.county):
+            continue
+        mates[principal.candidate_id] = {
+            "name": deputy.full_name,
+            "photo_url": url_for("candidate_photo", candidate_id=deputy.id, _external=True),
+        }
+    return mates
+
+
 def candidate_login_rate_limited(client_key):
     now=time.time()
     recent=[stamp for stamp in _CANDIDATE_LOGIN_ATTEMPTS.get(client_key,[]) if now-stamp<900]
@@ -578,6 +652,10 @@ def update_candidate_editable_fields(c, form):
         if answer not in {"yes","no"}:
             raise ValueError(f"Select YES or NO for {label}")
         declarations[field]=answer=="yes"
+    contact_error = aspirant_contact_error(c.id, c.phone, email)
+    if contact_error:
+        raise ValueError(contact_error)
+    c.principal_aspirant_id = validate_deputy_link(c, form.get("principal_aspirant_id", c.principal_aspirant_id))
     c.email=email
     c.bio=form.get("bio",c.bio or "").strip()
     for field,value in declarations.items():
@@ -1872,6 +1950,7 @@ def update_candidate_contact(candidate_id):
     if not valid_admin_csrf() or not {"email", "phone"} <= request.form.keys():
         abort(400)
 
+    lock_aspirant_updates()
     party = active_candidate_party_code()
     state = portal_state(party)
     state = PortalState.query.filter_by(id=state.id).populate_existing().with_for_update().first_or_404()
@@ -1891,6 +1970,8 @@ def update_candidate_contact(candidate_id):
     ):
         error = "Enter a valid phone number with 9 to 15 digits."
 
+    if error is None:
+        error = aspirant_contact_error(candidate.id, phone, email)
     if error:
         db.session.rollback()
         session["candidate_admin_error"] = error
@@ -2026,6 +2107,7 @@ def candidate_decision(candidate_id):
     if candidate_list_is_final():
         session["candidate_admin_error"]="The aspirant list is FINAL. Application decisions cannot be changed until a Level 2 administrator unlocks it."
         return return_to_filtered_dashboard()
+    lock_aspirant_updates()
     c=Candidate.query.get_or_404(candidate_id)
     if normalized_party_code(c.party_code)!=active_candidate_party_code():
         abort(404)
@@ -2035,6 +2117,15 @@ def candidate_decision(candidate_id):
     if decision=="approved" and (not c.photo or not c.photo_validated):
         session["candidate_admin_error"]="This application cannot be Accepted until the passport photo has passed validation."
         return return_to_filtered_dashboard()
+    if decision=="approved":
+        try:
+            validate_deputy_link(c,c.principal_aspirant_id,require_accepted=True)
+            contact_error = aspirant_contact_error(c.id,c.phone,c.email)
+            if contact_error:
+                raise ValueError(contact_error)
+        except ValueError as exc:
+            session["candidate_admin_error"]=str(exc)
+            return return_to_filtered_dashboard()
     missing_documents=candidate_missing_documents(c)
     if decision=="approved" and missing_documents:
         session["candidate_admin_error"]="This application cannot be Accepted until these PDF documents are attached: "+", ".join(missing_documents)+"."
@@ -2168,6 +2259,7 @@ def candidate_edit(candidate_id):
 def save_candidate(c):
     if logged_in():
         abort(403)
+    lock_aspirant_updates()
     if candidate_list_is_final():
         return render_candidate_form_page(c,error="The aspirant list is FINAL. No application changes are permitted until a Level 2 administrator unlocks it."),423
 
@@ -2184,7 +2276,8 @@ def save_candidate(c):
         try:
             update_candidate_editable_fields(c,request.form)
         except ValueError as exc:
-            errors.append(str(exc))
+            db.session.rollback()
+            return render_candidate_form_page(c,error=str(exc)),400
 
         rejected=c.approval_status=="rejected"
         applicable={key for key,_label,_present in candidate_document_catalog(c)}
@@ -2327,6 +2420,14 @@ def save_candidate(c):
     if area_error:
         return render_candidate_form_page(c,error=area_error)
 
+    contact_error = aspirant_contact_error(c.id, c.phone, c.email)
+    if contact_error:
+        return render_candidate_form_page(c,error=contact_error),400
+    try:
+        c.principal_aspirant_id = validate_deputy_link(c, f.get("principal_aspirant_id"))
+    except ValueError as exc:
+        return render_candidate_form_page(c,error=str(exc)),400
+
     if is_new:
         # Persist a private draft before image validation. It is not visible to
         # administrators and cannot enter a ballot while not_submitted.
@@ -2448,6 +2549,7 @@ def api_candidates():
     ward=request.args.get("ward","")
     rows=(Candidate.query.filter_by(status="active",approval_status="approved",party_code=party_code)
           .filter(Candidate.photo.isnot(None),Candidate.photo_validated.is_(True)).all())
+    mates=ballot_running_mates(rows)
     out=[]
     for c in rows:
         scope=position_scope(c.position)
@@ -2460,8 +2562,8 @@ def api_candidates():
             allowed=norm(c.county)==norm(county) and norm(c.constituency)==norm(constituency)
         elif scope=="ward":
             allowed=(norm(c.county)==norm(county) and norm(c.constituency)==norm(constituency) and norm(c.ward)==norm(ward))
-        if allowed:
-            out.append(candidate_dict(c))
+        if allowed and c.position not in DEPUTY_PRINCIPALS:
+            out.append(dict(candidate_dict(c), running_mate=mates.get(c.candidate_id)))
     out.sort(key=lambda x:(x["position"],x["full_name"]))
     return jsonify({"party_code":party_code,"results":out})
 
@@ -2475,6 +2577,12 @@ def api_candidates_position(position):
     ward=request.args.get("ward","")
     rows=(Candidate.query.filter_by(position=position,status="active",approval_status="approved",party_code=party_code)
           .filter(Candidate.photo.isnot(None),Candidate.photo_validated.is_(True)).all())
+    mates={}
+    if position in DEPUTY_PRINCIPALS.values():
+        deputy_position=next(key for key,value in DEPUTY_PRINCIPALS.items() if value==position)
+        deputies=(Candidate.query.filter_by(position=deputy_position,status="active",approval_status="approved",party_code=party_code)
+                  .filter(Candidate.photo.isnot(None),Candidate.photo_validated.is_(True)).all())
+        mates=ballot_running_mates(rows+deputies)
     out=[]
     scope=position_scope(position)
     for c in rows:
@@ -2482,7 +2590,7 @@ def api_candidates_position(position):
                  (scope=="county" and norm(c.county)==norm(county)) or
                  (scope=="constituency" and norm(c.county)==norm(county) and norm(c.constituency)==norm(constituency)) or
                  (scope=="ward" and norm(c.county)==norm(county) and norm(c.constituency)==norm(constituency) and norm(c.ward)==norm(ward)))
-        if allowed: out.append(candidate_dict(c))
+        if allowed: out.append(dict(candidate_dict(c), running_mate=mates.get(c.candidate_id)))
     out.sort(key=lambda x:x["full_name"])
     return jsonify({"party_code":party_code,"position":position,"results":out})
 

@@ -144,6 +144,9 @@
 <option value="">Select position</option>
 {% for key,label,scope in positions %}<option value="{{key}}" data-scope="{{scope}}" {% if candidate and candidate.position==key %}selected{% endif %}>{{label}}</option>{% endfor %}
 </select></div>
+<div id="principalAspirantBox" hidden><label for="principal_aspirant_id">Running mate’s Aspirant ID</label>
+<input id="principal_aspirant_id" name="principal_aspirant_id" maxlength="80" value="{{ request.form.get('principal_aspirant_id', (candidate.principal_aspirant_id or '') if candidate else '') }}" {% if list_locked or (candidate and candidate.approval_status=='approved') %}disabled{% endif %}>
+<div>Enter the Aspirant ID of the Governor or President you are running with.</div></div>
 {% if not self_service %}<div><label>Record Status</label><select name=status><option value=active {% if not candidate or candidate.status=="active" %}selected{% endif %}>Active</option><option value=inactive {% if candidate and candidate.status=="inactive" %}selected{% endif %}>Inactive</option></select></div>
 <div><label>Application Decision</label><select name=approval_status><option value=pending {% if not candidate or (candidate.approval_status or 'pending')=='pending' %}selected{% endif %}>Pending Review</option><option value=approved {% if candidate and candidate.approval_status=='approved' %}selected{% endif %}>Accepted — Include on Ballot</option><option value=rejected {% if candidate and candidate.approval_status=='rejected' %}selected{% endif %}>Rejected — Exclude from Ballot</option></select></div>
 <div><label>Rejection Reason</label><select name=rejection_reason><option value="">Select when rejected</option><option value="improper_candidate_picture" {% if candidate and candidate.rejection_reason=='improper_candidate_picture' %}selected{% endif %}>Invalid passport photo</option></select></div>{% endif %}
@@ -294,6 +297,11 @@ function fill(el,rows,placeholder,selected){
  rows.forEach(r=>{const o=document.createElement('option');o.value=r.name;o.textContent=r.label||r.name;if(norm(r.name)==norm(selected))o.selected=true;el.appendChild(o);});
 }
 function applyScope(){
+ const deputy = ['deputy_governor','deputy_president'].includes(position.value);
+ const mate = document.getElementById('principal_aspirant_id');
+ document.getElementById('principalAspirantBox').hidden = !deputy;
+ mate.required = deputy && !mate.disabled;
+
  const o=position.selectedOptions[0], scope=o?o.dataset.scope:'';
  document.getElementById('countyBox').style.display=scope==='national'?'none':'block';
  document.getElementById('constBox').style.display=['constituency','ward'].includes(scope)?'block':'none';
