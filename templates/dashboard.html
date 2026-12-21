@@ -2,6 +2,8 @@
 <style>
 .candidate-contact{margin:6px 0;color:#263547;font-size:.9em;line-height:1.45}
 .candidate-contact a{color:#115b93;overflow-wrap:anywhere}
+.linked-governor{display:grid;gap:5px;justify-items:start;border-top:1px solid #d6dce3;margin-top:10px;padding-top:8px;font-size:.85rem;overflow-wrap:anywhere}
+.linked-governor .thumb{display:block}
 </style>
 <div class=wrap><div class=card><img class="candidate-portal-banner" src="{{ party_brand.header_url or url_for('static', filename='odm_orange_voting_banner.png') }}" alt="{{ party_brand.abbreviation }} 2027 Party Primaries Voting System"><nav class="portal-card-nav"><a href=/logout>Logout</a></nav><div class=headrow><div><h2>{{ active_party_code }} Registered Aspirants</h2><p class="muted admin-role-note">Only {{ active_party_code }} applications are displayed. Administrators review applications and record an Accept or Reject decision.</p></div></div>
 <p><a class="btn" href="{{ url_for('authorized_candidate_agents') }}">Authorized Aspirant Agents</a></p>
@@ -43,7 +45,21 @@
 {% if county_selected %}<table><tr><th>Passport Photo</th><th>Aspirant and Contact</th><th>Application / Amendment Date</th><th>Position</th><th>Elective Area</th><th>Record Status</th><th>Actions</th><th>Application Decision</th></tr>
 {% for c in candidates %}
 <tr id="aspirant-{{ c.id }}">
-<td>{% if c.photo %}<img class=thumb src="/candidate-photo/{{c.id}}">{% else %}<span class=muted>No photo</span>{% endif %}</td>
+<td>{% if c.photo %}<img class=thumb src="/candidate-photo/{{c.id}}">{% else %}<span class=muted>No photo</span>{% endif %}
+{% if c.position|lower|replace(' ', '_') == 'deputy_governor' %}
+  <div class="linked-governor">
+    <span class="muted">Governor aspirant</span>
+    {% set governor = governor_links.get(c.id) %}
+    {% if governor %}
+      {% if governor.photo_url %}<img class="thumb" src="{{ governor.photo_url }}" alt="Passport photo of {{ governor.name }}" loading="lazy">{% else %}<span class="muted">Photo unavailable</span>{% endif %}
+      <strong>{{ governor.name }}</strong>
+      <span class="decision-badge decision-badge-{{ governor.decision }}">{{ governor.status }}</span>
+    {% else %}
+      <span class="muted">No linked Governor</span>
+    {% endif %}
+  </div>
+{% endif %}
+</td>
 <td><b>{{c.full_name}}</b><br><span class=muted>{{c.candidate_id}}</span>
 <div class="candidate-contact">
   {% set email=(c.email or '')|trim %}

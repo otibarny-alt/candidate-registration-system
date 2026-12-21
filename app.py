@@ -2007,6 +2007,37 @@ def admin_filter_key(column):
     return func.trim(func.replace(func.replace(folded, "-", "_"), " ", "_"), "_")
 
 
+def administrative_governor_links(candidates, party_code):
+    deputies = [c for c in candidates if norm(c.position) == "deputy_governor"]
+    codes = {c.principal_aspirant_id.strip().upper() for c in deputies if c.principal_aspirant_id}
+    if not codes:
+        return {}
+    governors = db.session.query(
+        Candidate.id, Candidate.candidate_id, Candidate.full_name, Candidate.county,
+        Candidate.approval_status, Candidate.photo.isnot(None).label("has_photo"),
+        Candidate.application_date,
+    ).filter(
+        Candidate.party_code == party_code, Candidate.position == "governor",
+        Candidate.status == "active", Candidate.candidate_id.in_(codes),
+    ).all()
+    by_code = {governor.candidate_id: governor for governor in governors}
+    links = {}
+    for deputy in deputies:
+        governor = by_code.get((deputy.principal_aspirant_id or "").strip().upper())
+        if not governor or norm(governor.county) != norm(deputy.county):
+            continue
+        decision = governor.approval_status
+        labels = {"approved": "Accepted", "rejected": "Rejected", "not_submitted": "In progress"}
+        links[deputy.id] = {
+            "name": governor.full_name,
+            "status": labels.get(decision, "Pending"),
+            "decision": decision if decision in {"approved", "rejected"} else "pending",
+            "photo_url": url_for("candidate_photo", candidate_id=governor.id,
+                                 v=governor.application_date or "") if governor.has_photo else None,
+        }
+    return links
+
+
 @app.get("/")
 def dashboard():
     if not logged_in():
@@ -2038,6 +2069,7 @@ def dashboard():
     state=portal_state()
     return render_template(
         "dashboard.html",candidates=candidates,positions=POSITIONS,state=state,active_party_code=party_code,
+        governor_links=administrative_governor_links(candidates,party_code),
         hierarchy=hierarchy_payload(),selected_filters=selected_filters,county_selected=county_selected,
         pdf_documents=PDF_DOCUMENTS,governor_pdf_document=GOVERNOR_PDF_DOCUMENT,
         plwd_pdf_document=PLWD_PDF_DOCUMENT,
