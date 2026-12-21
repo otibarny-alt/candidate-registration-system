@@ -199,6 +199,19 @@
   <img class="preview" src="/candidate-photo/{{candidate.id}}" alt="Your saved passport photo">
 </div>
 {% endif %}
+{% if linked_deputy %}
+<div class="linked-deputy-card">
+  <span class="muted">{{ linked_deputy.role }} aspirant</span>
+  {% if linked_deputy.photo_url %}
+  <img class="preview" src="{{ linked_deputy.photo_url }}" alt="{{ linked_deputy.role }} passport photo">
+  {% elif linked_deputy.name %}
+  <span class="muted">Photo unavailable</span>
+  {% endif %}
+  {% if linked_deputy.name %}<strong>{{ linked_deputy.name }}</strong>{% endif %}
+  <span class="deputy-status deputy-status-{{ linked_deputy.status|lower|replace(' ', '-') }}">{{ linked_deputy.status }}</span>
+  {% if linked_deputy.draft %}<small>Application in progress</small>{% endif %}
+</div>
+{% endif %}
 <div id="matePortraitCard" {% if not running_mate_portrait %}hidden{% endif %}>
   <span class="muted" id="matePortraitRole">{% if running_mate_portrait %}{{ running_mate_portrait.position }} aspirant{% endif %}</span>
   <img id="matePortraitImage" class="preview" alt="Running mate’s passport photo" {% if running_mate_portrait and running_mate_portrait.photo_url %}src="{{ running_mate_portrait.photo_url }}"{% else %}hidden{% endif %}>
@@ -298,6 +311,11 @@
 .application-portrait-pair .preview{display:block;width:100%;aspect-ratio:1;object-fit:cover}
 .application-portrait-pair [hidden]{display:none!important}
 #matePortraitCard strong,#matePortraitRole{display:block;overflow-wrap:anywhere}
+.linked-deputy-card{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.deputy-status{justify-self:start;padding:4px 9px;border-radius:6px;font-weight:800;background:#e8edf2;color:#273647}
+.deputy-status-accepted{background:#e1f4e7;color:#12542c}
+.deputy-status-pending{background:#fff0cc;color:#704000}
+.deputy-status-rejected{background:#fbe3e4;color:#831e24}
 </style>
 {% endif %}
 {% if not list_locked %}<div class="form-actions">

@@ -608,6 +608,53 @@ def running_mate_photo(code):
                     headers={"Cache-Control": "private, no-store"})
 
 
+def deputy_for_principal(principal):
+    positions = {"governor": "deputy_governor", "president": "deputy_president"}
+    position = positions.get(principal.position)
+    if not position:
+        return None
+    linked = Candidate.query.filter_by(
+        principal_aspirant_id=principal.candidate_id, position=position,
+        party_code=principal.party_code, status="active"
+    ).order_by(Candidate.id.desc()).all()
+    if position == "deputy_governor":
+        linked = [deputy for deputy in linked if norm(deputy.county) == norm(principal.county)]
+    # Prefer the current ticket over a rejected application retained in history.
+    return next((deputy for deputy in linked if deputy.approval_status != "rejected"),
+                linked[0] if linked else None)
+
+
+def deputy_portrait_context(principal):
+    roles = {"governor": "Deputy Governor", "president": "Deputy President"}
+    if principal is None or principal.position not in roles:
+        return None
+    deputy = deputy_for_principal(principal)
+    status = {"approved": "Accepted", "rejected": "Rejected"}.get(
+        deputy.approval_status, "Pending"
+    ) if deputy else "Not applied"
+    return {
+        "role": roles[principal.position],
+        "name": deputy.full_name if deputy else "",
+        "status": status,
+        "draft": bool(deputy and deputy.approval_status == "not_submitted"),
+        "photo_url": url_for("linked_deputy_photo") if deputy and deputy.photo else None,
+    }
+
+
+@app.get("/candidate/linked-deputy-photo")
+def linked_deputy_photo():
+    if not candidate_logged_in() or logged_in():
+        abort(404)
+    principal = existing_candidate_for_national_id(
+        candidate_session_national_id(), party_code=candidate_session_party_code()
+    )
+    deputy = deputy_for_principal(principal) if principal else None
+    if not deputy or not deputy.photo:
+        abort(404)
+    return Response(deputy.photo, content_type=deputy.photo_mime or "image/jpeg",
+                    headers={"Cache-Control": "private, no-store"})
+
+
 def ballot_running_mates(rows):
     principals = {row.candidate_id: row for row in rows if row.position in DEPUTY_PRINCIPALS.values()}
     mates = {}
@@ -1329,6 +1376,7 @@ def render_candidate_form_page(candidate=None, **context):
         "candidate_form.html",
         candidate=candidate,
         running_mate_portrait=running_mate_portrait,
+        linked_deputy=deputy_portrait_context(candidate) if self_service else None,
         positions=POSITIONS,
         self_service=self_service,
         verified_member=verified_member,
