@@ -274,6 +274,12 @@
       {% if existing_candidate and candidate.approval_status not in ['pending','not_submitted'] and field not in rejected_document_keys and not (field == 'id_copy' and candidate.approval_status == 'rejected' and not candidate.id_copy_validated) %}disabled{% endif %}>
     {% endif %}
     {% if field == 'id_copy' %}<small class="muted">Upload one PDF page showing the complete front and back of your Kenyan National ID. Colour and black-and-white scans are accepted. Make sure the ID number is readable.</small>{% endif %}
+    {% if field == 'id_copy' and self_service and not list_locked and (not candidate or candidate.approval_status in ['not_submitted', 'pending'] or (candidate.approval_status == 'rejected' and ('id_copy' in rejected_document_keys or not candidate.id_copy_validated))) %}
+    <div class="id-copy-check">
+      <button type="button" id="verifyIdCopy">Verify ID</button>
+      <div id="idCopyResult" role="status" aria-live="polite"></div>
+    </div>
+    {% endif %}
     {% if field == 'id_copy' and candidate and candidate.id_copy %}
       {% if candidate.id_copy_validated %}
       <div class="lookup-status lookup-success">ID copy passed the one-page, front-and-back and ID number checks.</div>
@@ -379,6 +385,9 @@
 .deputy-status-rejected{background:#fbe3e4;color:#831e24}
 .saved-pdf-removal{display:inline-flex!important;align-items:center;gap:5px;margin:5px 0 5px 12px;color:#8b1a19;cursor:pointer;font-size:.9rem}
 .saved-pdf-removal .saved-pdf-remove-button{margin:0}
+.id-copy-check{margin:8px 0}
+.id-copy-check [role=status]:empty{display:none}
+.id-copy-check [role=status]{margin-top:6px}
 </style>
 {% endif %}
 {% if not list_locked %}<div class="form-actions">
@@ -784,6 +793,7 @@ document.querySelectorAll('#candidateForm input[type="file"]').forEach(input=>{
   removeButton.addEventListener('click',()=>{
     input.value='';
     removeButton.hidden=true;
+    if(input.id==='id_copy')input.dispatchEvent(new Event('change'));
     if(input.id==='photo_input'){
       const cropped=document.getElementById('cropped_photo');
       const cropWrap=document.getElementById('cropper_wrap');
@@ -795,6 +805,46 @@ document.querySelectorAll('#candidateForm input[type="file"]').forEach(input=>{
     updateApplicationProgress();
   });
 });
+const verifyIdCopy = document.getElementById('verifyIdCopy');
+if (verifyIdCopy) {
+  const idFile = document.getElementById('id_copy');
+  const result = document.getElementById('idCopyResult');
+  function showIdResult(message, tone='') {
+    result.textContent = message;
+    result.className = tone ? 'lookup-status lookup-' + tone : '';
+  }
+  idFile.addEventListener('change', () => showIdResult(''));
+  verifyIdCopy.addEventListener('click', async () => {
+    const file = idFile.files[0];
+    if (!file) {
+      showIdResult('Choose a PDF showing the front and back of your Kenyan National ID on one page.', 'error');
+      idFile.focus();
+      return;
+    }
+    const data = new FormData();
+    data.append('id_copy', file);
+    verifyIdCopy.disabled = true;
+    showIdResult('Checking your ID copy…');
+    try {
+      const response = await fetch({{ url_for('verify_candidate_id_copy')|tojson }}, {
+        method: 'POST', headers: {'X-Requested-With': 'XMLHttpRequest'}, body: data
+      });
+      const outcome = await response.json().catch(() => ({}));
+      if (idFile.files[0] !== file) return;
+      if (response.ok && outcome.ok) {
+        showIdResult('ID copy passed validation. Save Application Progress to attach it.', 'success');
+      } else {
+        showIdResult(outcome.error || (response.status === 413
+          ? 'The ID PDF must not exceed 5 MB.'
+          : 'We couldn’t check the ID copy. Please try again.'), 'error');
+      }
+    } catch {
+      if (idFile.files[0] === file) showIdResult('We couldn’t check the ID copy. Please try again.', 'error');
+    } finally {
+      verifyIdCopy.disabled = false;
+    }
+  });
+}
 const cropConfirmButton=document.getElementById('crop_confirm_btn');
 const cropCancelButton=document.getElementById('crop_cancel_btn');
 if(cropConfirmButton)cropConfirmButton.addEventListener('click',()=>setTimeout(updateApplicationProgress,0));

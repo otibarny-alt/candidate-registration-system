@@ -731,6 +731,30 @@ def validated_pdf_upload(upload,field_label,max_bytes=5*1024*1024,max_pages=None
             raise ValueError(f"{field_label} must not exceed {max_pages} pages. The uploaded PDF has {page_count} pages.")
     return data
 
+def validated_id_copy(upload, national_id):
+    pdf = validated_pdf_upload(upload, "Copy of ID")
+    if pdf is None:
+        raise ValueError("Choose a PDF showing both sides of your Kenyan National ID.")
+    validate_kenyan_id_copy(pdf, national_id)
+    return pdf
+
+
+@app.post("/api/candidate/verify-id-copy")
+def verify_candidate_id_copy():
+    if not candidate_logged_in() or logged_in():
+        return jsonify(error="Sign in as an aspirant to verify your ID copy."), 401
+    if request.headers.get("X-Requested-With") != "XMLHttpRequest":
+        abort(403)
+    national_id = candidate_session_national_id()
+    if not national_id:
+        return jsonify(error="Sign in again to confirm your registered National ID."), 401
+    try:
+        validated_id_copy(request.files.get("id_copy"), national_id)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify(ok=True)
+
+
 def candidate_required_documents(c):
     documents=list(PDF_DOCUMENTS)
     if c and c.position=="governor":
@@ -917,9 +941,10 @@ def save_candidate_uploads(c, allowed=None):
             errors.append("Save the required application details, then select an available payment method before uploading your receipt.")
             continue
         try:
-            pdf=validated_pdf_upload(upload,label,max_pages=2 if field=="summarized_cv" else None)
-            if field=="id_copy":
-                validate_kenyan_id_copy(pdf,c.national_id)
+            if field == "id_copy":
+                pdf = validated_id_copy(upload, c.national_id)
+            else:
+                pdf = validated_pdf_upload(upload,label,max_pages=2 if field=="summarized_cv" else None)
         except ValueError as exc:
             errors.append(str(exc))
         else:
