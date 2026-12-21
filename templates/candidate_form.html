@@ -146,7 +146,15 @@
 </select></div>
 <div id="principalAspirantBox" hidden><label for="principal_aspirant_id">Running mate’s Aspirant ID</label>
 <input id="principal_aspirant_id" name="principal_aspirant_id" maxlength="80" value="{{ request.form.get('principal_aspirant_id', (candidate.principal_aspirant_id or '') if candidate else '') }}" {% if list_locked or (candidate and candidate.approval_status=='approved') %}disabled{% endif %}>
-<div>Enter the Aspirant ID of the Governor or President you are running with.</div></div>
+<div>Use the Aspirant ID on your running mate’s application, for example ODM-CAND-000123.</div>
+<button type="button" id="verifyRunningMate" {% if list_locked or (candidate and candidate.approval_status=='approved') %}disabled{% endif %}>Verify Aspirant ID</button>
+<div id="runningMateMessage" role="status" aria-live="polite"></div>
+<div id="runningMateMatch" hidden>
+ <span>Aspirant match found</span>
+ <strong id="runningMateName"></strong>
+ <small id="runningMateCode"></small>
+ <label for="confirm_running_mate"><input type="checkbox" id="confirm_running_mate" name="confirm_running_mate" value="yes" disabled> I confirm this is my running mate.</label>
+</div></div>
 {% if not self_service %}<div><label>Record Status</label><select name=status><option value=active {% if not candidate or candidate.status=="active" %}selected{% endif %}>Active</option><option value=inactive {% if candidate and candidate.status=="inactive" %}selected{% endif %}>Inactive</option></select></div>
 <div><label>Application Decision</label><select name=approval_status><option value=pending {% if not candidate or (candidate.approval_status or 'pending')=='pending' %}selected{% endif %}>Pending Review</option><option value=approved {% if candidate and candidate.approval_status=='approved' %}selected{% endif %}>Accepted — Include on Ballot</option><option value=rejected {% if candidate and candidate.approval_status=='rejected' %}selected{% endif %}>Rejected — Exclude from Ballot</option></select></div>
 <div><label>Rejection Reason</label><select name=rejection_reason><option value="">Select when rejected</option><option value="improper_candidate_picture" {% if candidate and candidate.rejection_reason=='improper_candidate_picture' %}selected{% endif %}>Invalid passport photo</option></select></div>{% endif %}
@@ -272,6 +280,12 @@
   #nomination-payment-methods summary { cursor: pointer; font-weight: 700; }
   #nomination-payment-methods dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem .8rem; margin: .6rem 0 .15rem; }
   #nomination-payment-methods dd { margin: 0; overflow-wrap: anywhere; }
+#verifyRunningMate{margin-top:10px}
+#runningMateMatch{margin-top:12px;padding:14px;background:#e9f7ed;border:2px solid #18733d;border-radius:9px;color:#104e2a}
+#runningMateMatch strong,#runningMateMatch small{display:block}
+#runningMateMatch strong{font-size:1.35rem;line-height:1.2;margin:5px 0;overflow-wrap:anywhere}
+#runningMateMatch input[type=checkbox]{width:auto;display:inline-block;min-height:0}
+#runningMateMessage:not(:empty){margin-top:8px;font-weight:700}
 </style>
 {% endif %}
 {% if not list_locked %}<div class="form-actions">
@@ -296,6 +310,60 @@ function fill(el,rows,placeholder,selected){
  el.innerHTML='<option value="">'+placeholder+'</option>';
  rows.forEach(r=>{const o=document.createElement('option');o.value=r.name;o.textContent=r.label||r.name;if(norm(r.name)==norm(selected))o.selected=true;el.appendChild(o);});
 }
+const mateId = document.getElementById('principal_aspirant_id');
+const mateCheck = document.getElementById('confirm_running_mate');
+const matePanel = document.getElementById('runningMateMatch');
+const mateMessage = document.getElementById('runningMateMessage');
+const verifyMate = document.getElementById('verifyRunningMate');
+let mateRequest = 0;
+function clearMateMatch(){
+ mateRequest++;
+ mateCheck.checked = false;
+ mateCheck.disabled = true;
+ matePanel.hidden = true;
+ mateMessage.textContent = '';
+}
+mateId.addEventListener('input',clearMateMatch);
+position.addEventListener('change',clearMateMatch);
+county.addEventListener('change',clearMateMatch);
+verifyMate.addEventListener('click',async()=>{
+ clearMateMatch();
+ const requestId = mateRequest;
+ const aspirantId = mateId.value.trim();
+ const selectedPosition = position.value;
+ const selectedCounty = county.value;
+ if (!aspirantId) {
+  mateMessage.textContent = 'Enter your running mate’s Aspirant ID.';
+  mateId.focus();
+  return;
+ }
+ verifyMate.disabled = true;
+ mateMessage.textContent = 'Checking Aspirant ID…';
+ try {
+  const response = await fetch({{ url_for('running_mate_lookup')|tojson }}, {
+   method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({aspirant_id:aspirantId,position:selectedPosition,county:selectedCounty})
+  });
+  const data = await response.json();
+  if (requestId !== mateRequest || mateId.value.trim() !== aspirantId ||
+      position.value !== selectedPosition || county.value !== selectedCounty) return;
+  if (!response.ok) {
+   mateMessage.textContent = data.error || 'We could not verify that Aspirant ID.';
+   return;
+  }
+  document.getElementById('runningMateName').textContent = data.name;
+  document.getElementById('runningMateCode').textContent = data.aspirant_id;
+  matePanel.hidden = false;
+  mateCheck.disabled = false;
+  mateMessage.textContent = '';
+  mateCheck.focus();
+ } catch {
+  if (requestId === mateRequest) mateMessage.textContent = 'Verification is temporarily unavailable. Please try again.';
+ } finally {
+  verifyMate.disabled = false;
+ }
+});
+
 function applyScope(){
  const deputy = ['deputy_governor','deputy_president'].includes(position.value);
  const mate = document.getElementById('principal_aspirant_id');
@@ -510,6 +578,14 @@ if(!nationalId.readOnly)nationalId.addEventListener('input',()=>{
   }
 });
 candidateForm.addEventListener('submit',e=>{
+ if (['deputy_governor','deputy_president'].includes(position.value) && !mateId.disabled &&
+     (mateCheck.disabled || !mateCheck.checked)) {
+  e.preventDefault();
+  mateMessage.textContent = 'Verify your running mate’s Aspirant ID and confirm the highlighted name before saving.';
+  (mateCheck.disabled ? verifyMate : mateCheck).focus();
+  return;
+ }
+
   if(!memberVerified){
     e.preventDefault();
     lookupStatus.className='lookup-status lookup-error';

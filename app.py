@@ -517,6 +517,61 @@ def validate_deputy_link(c, value, require_accepted=False):
     return code
 
 
+def running_mate_confirmation_key(candidate, code):
+    return [
+        candidate_session_national_id(), candidate.party_code, candidate.position,
+        norm(candidate.county) if candidate.position == "deputy_governor" else "", code,
+    ]
+
+
+def confirmed_deputy_link(candidate, form):
+    code = validate_deputy_link(candidate, form.get("principal_aspirant_id"))
+    if code and (
+        form.get("confirm_running_mate") != "yes"
+        or session.get("verified_running_mate") != running_mate_confirmation_key(candidate, code)
+    ):
+        raise ValueError("Verify your running mate’s Aspirant ID and confirm their name before saving.")
+    return code
+
+
+@app.post("/api/running-mate-lookup")
+def running_mate_lookup():
+    if not candidate_logged_in() or logged_in():
+        return jsonify(error="Sign in as an aspirant to verify your running mate."), 401
+    if not request.is_json:
+        return jsonify(error="Use the Verify Aspirant ID button in your application."), 415
+    session.pop("verified_running_mate", None)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Enter your running mate’s Aspirant ID."), 400
+    code = str(data.get("aspirant_id") or "").strip().upper()
+    if not code or code.isdigit() or len(code) > 80:
+        return jsonify(error="Enter the Aspirant ID shown on your running mate’s application, for example ODM-CAND-000123."), 400
+    party = candidate_session_party_code()
+    candidate = existing_candidate_for_national_id(candidate_session_national_id(), party_code=party)
+    if candidate is None:
+        member = session.get("candidate_member") or {}
+        candidate = Candidate(party_code=party, position=str(data.get("position") or ""),
+                              county=str(member.get("county") or ""))
+    if candidate.position not in DEPUTY_PRINCIPALS:
+        return jsonify(error="Select Deputy Governor or Deputy President first."), 400
+    if candidate.position == "deputy_governor" and (
+        not norm(candidate.county) or norm(candidate.county) != norm(data.get("county"))
+    ):
+        return jsonify(error="Select your verified county before checking your running mate."), 400
+    try:
+        code = validate_deputy_link(candidate, code)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    principal = Candidate.query.filter_by(candidate_id=code, party_code=party).first()
+    if principal is None:
+        return jsonify(error="This Aspirant ID is no longer available. Please check it again."), 404
+    session["verified_running_mate"] = running_mate_confirmation_key(candidate, code)
+    response = jsonify(name=principal.full_name, aspirant_id=code)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def ballot_running_mates(rows):
     principals = {row.candidate_id: row for row in rows if row.position in DEPUTY_PRINCIPALS.values()}
     mates = {}
@@ -655,7 +710,7 @@ def update_candidate_editable_fields(c, form):
     contact_error = aspirant_contact_error(c.id, c.phone, email)
     if contact_error:
         raise ValueError(contact_error)
-    c.principal_aspirant_id = validate_deputy_link(c, form.get("principal_aspirant_id", c.principal_aspirant_id))
+    c.principal_aspirant_id = confirmed_deputy_link(c, form)
     c.email=email
     c.bio=form.get("bio",c.bio or "").strip()
     for field,value in declarations.items():
@@ -2424,7 +2479,7 @@ def save_candidate(c):
     if contact_error:
         return render_candidate_form_page(c,error=contact_error),400
     try:
-        c.principal_aspirant_id = validate_deputy_link(c, f.get("principal_aspirant_id"))
+        c.principal_aspirant_id = confirmed_deputy_link(c, f)
     except ValueError as exc:
         return render_candidate_form_page(c,error=str(exc)),400
 
