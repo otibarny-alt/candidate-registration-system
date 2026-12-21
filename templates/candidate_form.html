@@ -192,12 +192,20 @@
   {% endif %}
 </div>
 
+<div class="application-portrait-pair">
 {% if candidate and candidate.photo %}
 <div class="existing-photo-wrap">
   <span class="muted">Current saved photo:</span>
-  <img class="preview" src="/candidate-photo/{{candidate.id}}">
+  <img class="preview" src="/candidate-photo/{{candidate.id}}" alt="Your saved passport photo">
 </div>
 {% endif %}
+<div id="matePortraitCard" {% if not running_mate_portrait %}hidden{% endif %}>
+  <span class="muted" id="matePortraitRole">{% if running_mate_portrait %}{{ running_mate_portrait.position }} aspirant{% endif %}</span>
+  <img id="matePortraitImage" class="preview" alt="Running mate’s passport photo" {% if running_mate_portrait and running_mate_portrait.photo_url %}src="{{ running_mate_portrait.photo_url }}"{% else %}hidden{% endif %}>
+  <span id="matePortraitMissing" {% if not running_mate_portrait or running_mate_portrait.photo_url %}hidden{% endif %}>Photo unavailable</span>
+  <strong id="matePortraitName">{% if running_mate_portrait %}{{ running_mate_portrait.name }}{% endif %}</strong>
+</div>
+</div>
 </div>
 <div class="candidate-pdf-documents">
   <h3>Application PDF Attachments</h3>
@@ -286,6 +294,10 @@
 #runningMateMatch strong{font-size:1.35rem;line-height:1.2;margin:5px 0;overflow-wrap:anywhere}
 #runningMateMatch input[type=checkbox]{width:auto;display:inline-block;min-height:0}
 #runningMateMessage:not(:empty){margin-top:8px;font-weight:700}
+.application-portrait-pair{display:grid;grid-template-columns:repeat(2,minmax(0,160px));gap:14px;align-items:start;margin-top:8px}
+.application-portrait-pair .preview{display:block;width:100%;aspect-ratio:1;object-fit:cover}
+.application-portrait-pair [hidden]{display:none!important}
+#matePortraitCard strong,#matePortraitRole{display:block;overflow-wrap:anywhere}
 </style>
 {% endif %}
 {% if not list_locked %}<div class="form-actions">
@@ -315,19 +327,30 @@ const mateCheck = document.getElementById('confirm_running_mate');
 const matePanel = document.getElementById('runningMateMatch');
 const mateMessage = document.getElementById('runningMateMessage');
 const verifyMate = document.getElementById('verifyRunningMate');
+const matePortrait = document.getElementById('matePortraitCard');
+const mateImage = document.getElementById('matePortraitImage');
+const mateMissing = document.getElementById('matePortraitMissing');
+mateImage.addEventListener('error',()=>{
+ mateImage.hidden = true;
+ mateMissing.hidden = false;
+});
 let mateRequest = 0;
-function clearMateMatch(){
+function clearMateMatch(clearPortrait=true){
  mateRequest++;
  mateCheck.checked = false;
  mateCheck.disabled = true;
  matePanel.hidden = true;
+ if (clearPortrait) {
+  matePortrait.hidden = true;
+  mateImage.removeAttribute('src');
+ }
  mateMessage.textContent = '';
 }
 mateId.addEventListener('input',clearMateMatch);
 position.addEventListener('change',clearMateMatch);
 county.addEventListener('change',clearMateMatch);
 verifyMate.addEventListener('click',async()=>{
- clearMateMatch();
+ clearMateMatch(false);
  const requestId = mateRequest;
  const aspirantId = mateId.value.trim();
  const selectedPosition = position.value;
@@ -354,6 +377,14 @@ verifyMate.addEventListener('click',async()=>{
   document.getElementById('runningMateName').textContent = data.name;
   document.getElementById('runningMateCode').textContent = data.aspirant_id;
   matePanel.hidden = false;
+  document.getElementById('matePortraitRole').textContent = selectedPosition === 'deputy_governor'
+    ? 'Governor aspirant' : 'President aspirant';
+  document.getElementById('matePortraitName').textContent = data.name;
+  mateImage.hidden = !data.photo_url;
+  mateMissing.hidden = Boolean(data.photo_url);
+  if (data.photo_url) mateImage.src = data.photo_url;
+  else mateImage.removeAttribute('src');
+  matePortrait.hidden = false;
   mateCheck.disabled = false;
   mateMessage.textContent = '';
   mateCheck.focus();

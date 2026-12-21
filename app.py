@@ -499,14 +499,24 @@ def aspirant_contact_error(candidate_id, phone, email):
     return None
 
 
+def linked_principal(candidate, code):
+    position = DEPUTY_PRINCIPALS.get(candidate.position)
+    if not position or not code:
+        return None
+    principal = Candidate.query.filter_by(candidate_id=code, party_code=candidate.party_code,
+                                          position=position, status="active").first()
+    if position == "governor" and principal and norm(principal.county) != norm(candidate.county):
+        return None
+    return principal
+
+
 def validate_deputy_link(c, value, require_accepted=False):
     principal_position = DEPUTY_PRINCIPALS.get(c.position)
     if not principal_position:
         return None
     code = str(value or "").strip().upper()
-    principal = Candidate.query.filter_by(candidate_id=code, party_code=c.party_code,
-                                          position=principal_position, status="active").first()
-    if not principal or (principal_position == "governor" and norm(principal.county) != norm(c.county)):
+    principal = linked_principal(c, code)
+    if not principal:
         raise ValueError("Enter the Aspirant ID of your running mate for the same party and electoral area.")
     if require_accepted and principal.approval_status != "approved":
         raise ValueError("Accept the principal aspirant before accepting the deputy.")
@@ -567,9 +577,35 @@ def running_mate_lookup():
     if principal is None:
         return jsonify(error="This Aspirant ID is no longer available. Please check it again."), 404
     session["verified_running_mate"] = running_mate_confirmation_key(candidate, code)
-    response = jsonify(name=principal.full_name, aspirant_id=code)
+    response = jsonify(name=principal.full_name, aspirant_id=code,
+                       photo_url=url_for("running_mate_photo", code=code) if principal.photo else None)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.get("/candidate/running-mate-photo/<code>")
+def running_mate_photo(code):
+    if not candidate_logged_in() or logged_in():
+        abort(404)
+    party = candidate_session_party_code()
+    national_id = candidate_session_national_id()
+    candidate = existing_candidate_for_national_id(national_id, party_code=party)
+    verified = session.get("verified_running_mate")
+    is_verified = isinstance(verified, list) and len(verified) == 5 and (
+        verified[0] == national_id and verified[1] == party and verified[4] == code
+    )
+    if candidate is None and is_verified:
+        candidate = Candidate(party_code=party, position=verified[2], county=verified[3])
+    if candidate is None or (
+        candidate.principal_aspirant_id != code and
+        (not is_verified or verified != running_mate_confirmation_key(candidate, code))
+    ):
+        abort(404)
+    principal = linked_principal(candidate, code)
+    if principal is None or not principal.photo:
+        abort(404)
+    return Response(principal.photo, content_type=principal.photo_mime or "image/jpeg",
+                    headers={"Cache-Control": "private, no-store"})
 
 
 def ballot_running_mates(rows):
@@ -1281,9 +1317,18 @@ def render_candidate_form_page(candidate=None, **context):
     payment_state,payment_missing=candidate_nomination_payment_state(candidate,list_locked)
     if payment_state=="ready" and (context.get("error") or context.get("upload_errors")):
         payment_state="incomplete"
+    principal = linked_principal(candidate, candidate.principal_aspirant_id) if candidate else None
+    running_mate_portrait = None
+    if principal:
+        running_mate_portrait = {
+            "name": principal.full_name,
+            "photo_url": url_for("running_mate_photo", code=principal.candidate_id) if principal.photo else None,
+            "position": "Governor" if principal.position == "governor" else "President",
+        }
     return render_template(
         "candidate_form.html",
         candidate=candidate,
+        running_mate_portrait=running_mate_portrait,
         positions=POSITIONS,
         self_service=self_service,
         verified_member=verified_member,
