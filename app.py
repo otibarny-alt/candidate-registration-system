@@ -536,7 +536,7 @@ def running_mate_confirmation_key(candidate, code):
 
 def confirmed_deputy_link(candidate, form):
     code = validate_deputy_link(candidate, form.get("principal_aspirant_id"))
-    if code and (
+    if code and code != (candidate.principal_aspirant_id or "").strip().upper() and (
         form.get("confirm_running_mate") != "yes"
         or session.get("verified_running_mate") != running_mate_confirmation_key(candidate, code)
     ):
@@ -863,7 +863,8 @@ def persist_candidate_progress(c,saved_uploads,errors):
     db.session.commit()
     if errors:
         return render_candidate_form_page(c,upload_errors=errors,saved_uploads=len(saved_uploads)),400
-    return redirect(url_for("candidate_edit",candidate_id=c.id,saved=1))
+    return redirect(url_for("candidate_edit",candidate_id=c.id,saved=1,
+                            photo_saved=1 if "passport_photo" in saved_uploads else None))
 
 
 _FACE_CASCADES=[cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades,name)) for name in (
@@ -2409,7 +2410,8 @@ def candidate_edit(candidate_id):
     if not candidate_can_access(c):
         abort(403)
     if request.method=="GET":
-        return render_candidate_form_page(c,saved=request.args.get("saved")=="1")
+        return render_candidate_form_page(c,saved=request.args.get("saved")=="1",
+                                          photo_saved=request.args.get("photo_saved")=="1")
     return save_candidate(c)
 
 def save_candidate(c):
@@ -2601,7 +2603,8 @@ def candidate_photo(candidate_id):
     c=Candidate.query.get_or_404(candidate_id)
     if not c.photo:
         abort(404)
-    return Response(c.photo,content_type=c.photo_mime or "image/jpeg")
+    return Response(c.photo,content_type=c.photo_mime or "image/jpeg",
+                    headers={"Cache-Control":"no-cache"})
 
 @app.get("/candidate-document/<int:candidate_id>/<document_key>")
 def candidate_document(candidate_id,document_key):

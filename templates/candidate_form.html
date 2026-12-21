@@ -9,7 +9,8 @@
 {% if list_locked %}<div class="central-lock central-lock-final"><h3>🔒 FINAL ASPIRANT LIST — EDITING LOCKED</h3><p>This application is available for viewing only. No changes can be saved unless a Level 2 administrator unlocks the aspirant list.</p></div>{% endif %}
 {% if self_service and candidate %}<div class="decision-notice decision-{{candidate.approval_status or 'not_submitted'}}"><b>Application status:</b> {% if candidate.approval_status=='approved' %}ACCEPTED{% elif candidate.approval_status=='rejected' %}REJECTED{% elif candidate.approval_status=='pending' %}PENDING APPROVAL{% else %}IN PROGRESS{% endif %}{% if candidate.approval_status == 'not_submitted' %} — your progress is saved. Add the remaining uploads when available.{% elif candidate.approval_status == 'pending' %} — your application is complete and awaiting administrator review. Email, biography, declarations and uploads remain editable during review.{% elif candidate.approval_status == 'approved' %} — your application is accepted for inclusion on the ballot. All fields are locked.{% else %} — your application is not included on the ballot.<br><b>Documents requiring correction:</b>{% if rejection_document_labels %}<ul class="candidate-rejection-list">{% for label in rejection_document_labels %}<li>{{label}}</li>{% endfor %}</ul><span>You may save available corrections progressively.</span>{% else %} Update the editable application details and save your progress.{% endif %}{% endif %}</div>{% endif %}
 {% if self_service and verified_member.geography_verified %}<div class="eligibility-notice"><b>Your verified voter area:</b> {{verified_member.county|replace('_',' ')|title}} · {{verified_member.constituency|replace('_',' ')|title}} · {{verified_member.ward|replace('_',' ')|title}}{% if verified_member.polling_station %}<br><b>Polling station:</b> {{verified_member.polling_station|replace('_',' ')|title}}{% endif %}<br><span>Governor, Deputy Governor, Senator and Woman Representative applications are restricted to this county; MNA to this constituency; and MCA to this ward. President and Deputy President are national.</span></div>{% elif self_service %}<div class="error">Your voter area could not be refreshed. Please log out and sign in again before editing an application tied to an electoral area.</div>{% endif %}
-{% if saved %}<div class="success">Your application progress has been saved successfully. You may return later to add the remaining uploads.</div>{% endif %}
+{% if photo_saved %}<div class="success" role="status">Your new passport photo was saved.</div>{% endif %}
+{% if saved and not photo_saved %}<div class="success">Your application progress has been saved successfully. You may return later to add the remaining uploads.</div>{% endif %}
 {% if error %}<div class=error role="alert">{{error}}</div>{% endif %}
 {% if saved_uploads %}<div class="success" role="status">{{ saved_uploads }} upload{{ '' if saved_uploads==1 else 's' }} saved. Previously saved files are still available.</div>{% endif %}
 {% if upload_errors %}<div class="error" role="alert"><strong>Check these items before your next save</strong><ul>{% for message in upload_errors %}<li>{{ message }}</li>{% endfor %}</ul></div>{% endif %}
@@ -196,7 +197,7 @@
 {% if candidate and candidate.photo %}
 <div class="existing-photo-wrap">
   <span class="muted">Current saved photo:</span>
-  <img class="preview" src="/candidate-photo/{{candidate.id}}" alt="Your saved passport photo">
+  <img class="preview" src="{{ url_for('candidate_photo', candidate_id=candidate.id, v=candidate.application_date or '') }}" alt="Your saved passport photo">
 </div>
 {% endif %}
 {% if linked_deputy %}
@@ -626,8 +627,10 @@ if(!nationalId.readOnly)nationalId.addEventListener('input',()=>{
     lookupStatus.textContent='National ID changed. Verify membership again.';
   }
 });
+const savedMateId = {{ ((candidate.principal_aspirant_id or '') if candidate else '')|tojson }};
 candidateForm.addEventListener('submit',e=>{
- if (['deputy_governor','deputy_president'].includes(position.value) && !mateId.disabled &&
+ const savedMateUnchanged = Boolean(savedMateId) && mateId.value.trim().toUpperCase() === savedMateId.trim().toUpperCase();
+ if (['deputy_governor','deputy_president'].includes(position.value) && !mateId.disabled && !savedMateUnchanged &&
      (mateCheck.disabled || !mateCheck.checked)) {
   e.preventDefault();
   mateMessage.textContent = 'Verify your running mate’s Aspirant ID and confirm the highlighted name before saving.';
