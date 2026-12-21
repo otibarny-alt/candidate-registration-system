@@ -2026,15 +2026,41 @@ def administrative_governor_links(candidates, party_code):
         governor = by_code.get((deputy.principal_aspirant_id or "").strip().upper())
         if not governor or norm(governor.county) != norm(deputy.county):
             continue
-        decision = governor.approval_status
-        labels = {"approved": "Accepted", "rejected": "Rejected", "not_submitted": "In progress"}
-        links[deputy.id] = {
-            "name": governor.full_name,
-            "status": labels.get(decision, "Pending"),
-            "decision": decision if decision in {"approved", "rejected"} else "pending",
-            "photo_url": url_for("candidate_photo", candidate_id=governor.id,
-                                 v=governor.application_date or "") if governor.has_photo else None,
-        }
+        links[deputy.id] = admin_ticket_portrait(governor)
+    return links
+
+
+def admin_ticket_portrait(aspirant):
+    decision = aspirant.approval_status
+    labels = {"approved": "Accepted", "rejected": "Rejected", "not_submitted": "In progress"}
+    return {
+        "name": aspirant.full_name,
+        "status": labels.get(decision, "Pending"),
+        "decision": decision if decision in {"approved", "rejected"} else "pending",
+        "photo_url": url_for("candidate_photo", candidate_id=aspirant.id,
+                             v=aspirant.application_date or "") if aspirant.has_photo else None,
+    }
+
+
+def administrative_deputy_links(candidates, party_code):
+    governors = {c.candidate_id: c for c in candidates if norm(c.position) == "governor"}
+    if not governors:
+        return {}
+    deputies = db.session.query(
+        Candidate.id, Candidate.principal_aspirant_id, Candidate.full_name, Candidate.county,
+        Candidate.approval_status, Candidate.photo.isnot(None).label("has_photo"),
+        Candidate.application_date,
+    ).filter(
+        Candidate.party_code == party_code, Candidate.position == "deputy_governor",
+        Candidate.status == "active", Candidate.principal_aspirant_id.in_(governors),
+    ).order_by(Candidate.id.desc()).all()
+
+    links = {}
+    # Prefer a current deputy over rejected history, retaining the latest within each group.
+    for deputy in sorted(deputies, key=lambda row: row.approval_status == "rejected"):
+        governor = governors[deputy.principal_aspirant_id]
+        if norm(governor.county) == norm(deputy.county) and governor.id not in links:
+            links[governor.id] = admin_ticket_portrait(deputy)
     return links
 
 
@@ -2070,6 +2096,7 @@ def dashboard():
     return render_template(
         "dashboard.html",candidates=candidates,positions=POSITIONS,state=state,active_party_code=party_code,
         governor_links=administrative_governor_links(candidates,party_code),
+        deputy_links=administrative_deputy_links(candidates,party_code),
         hierarchy=hierarchy_payload(),selected_filters=selected_filters,county_selected=county_selected,
         pdf_documents=PDF_DOCUMENTS,governor_pdf_document=GOVERNOR_PDF_DOCUMENT,
         plwd_pdf_document=PLWD_PDF_DOCUMENT,

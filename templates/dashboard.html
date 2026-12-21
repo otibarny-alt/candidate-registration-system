@@ -46,16 +46,17 @@
 {% for c in candidates %}
 <tr id="aspirant-{{ c.id }}">
 <td>{% if c.photo %}<img class=thumb src="/candidate-photo/{{c.id}}">{% else %}<span class=muted>No photo</span>{% endif %}
-{% if c.position|lower|replace(' ', '_') == 'deputy_governor' %}
+{% set role = c.position|lower|replace(' ', '_') %}
+{% if role in ('governor', 'deputy_governor') %}
+  {% set linked = deputy_links.get(c.id) if role == 'governor' else governor_links.get(c.id) %}
   <div class="linked-governor">
-    <span class="muted">Governor aspirant</span>
-    {% set governor = governor_links.get(c.id) %}
-    {% if governor %}
-      {% if governor.photo_url %}<img class="thumb" src="{{ governor.photo_url }}" alt="Passport photo of {{ governor.name }}" loading="lazy">{% else %}<span class="muted">Photo unavailable</span>{% endif %}
-      <strong>{{ governor.name }}</strong>
-      <span class="decision-badge decision-badge-{{ governor.decision }}">{{ governor.status }}</span>
+    <span class="muted">{{ 'Deputy Governor aspirant' if role == 'governor' else 'Governor aspirant' }}</span>
+    {% if linked %}
+      {% if linked.photo_url %}<img class="thumb" src="{{ linked.photo_url }}" alt="Passport photo of {{ linked.name }}" loading="lazy">{% else %}<span class="muted">Photo unavailable</span>{% endif %}
+      <strong>{{ linked.name }}</strong>
+      <span class="decision-badge decision-badge-{{ linked.decision }}">{{ linked.status }}</span>
     {% else %}
-      <span class="muted">No linked Governor</span>
+      <span class="muted">{{ 'No linked Deputy Governor' if role == 'governor' else 'No linked Governor' }}</span>
     {% endif %}
   </div>
 {% endif %}
