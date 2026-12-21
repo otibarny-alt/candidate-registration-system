@@ -271,9 +271,18 @@
       {% endif %}
     </label>
     {% if field != 'payment_receipts' %}<input type="file" id="{{field}}" name="{{field}}" accept="application/pdf,.pdf"
-      {% if existing_candidate and candidate.approval_status not in ['pending','not_submitted'] and field not in rejected_document_keys %}disabled{% endif %}>
+      {% if existing_candidate and candidate.approval_status not in ['pending','not_submitted'] and field not in rejected_document_keys and not (field == 'id_copy' and candidate.approval_status == 'rejected' and not candidate.id_copy_validated) %}disabled{% endif %}>
     {% endif %}
     {% if field == 'id_copy' %}<small class="muted">Upload one PDF page showing the complete front and back of your Kenyan National ID. Colour and black-and-white scans are accepted. Make sure the ID number is readable.</small>{% endif %}
+    {% if field == 'id_copy' and candidate and candidate.id_copy %}
+      {% if candidate.id_copy_validated %}
+      <div class="lookup-status lookup-success">ID copy passed the one-page, front-and-back and ID number checks.</div>
+      {% elif candidate.approval_status != 'approved' %}
+      <div class="lookup-status lookup-error" role="status">This saved copy has no validation record. Upload a compliant replacement and save before the application can be accepted.</div>
+      {% else %}
+      <div class="muted">This copy was saved before validation was recorded.</div>
+      {% endif %}
+    {% endif %}
     {% if candidate and candidate|attr(field) %}
     <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=field)}}">Saved PDF · View</a>
 {% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and field in rejected_document_keys)) %}

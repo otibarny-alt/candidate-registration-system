@@ -232,6 +232,7 @@ class Candidate(db.Model):
     photo_mime=db.Column(db.String(80))
     photo_validated=db.Column(db.Boolean,default=False,nullable=False)
     id_copy=db.Column(db.LargeBinary)
+    id_copy_validated=db.Column(db.Boolean,nullable=False,default=False,server_default=text("FALSE"))
     signed_application_form=db.Column(db.LargeBinary)
     eacc_clearance=db.Column(db.LargeBinary)
     income_tax_clearance=db.Column(db.LargeBinary)
@@ -293,6 +294,9 @@ with app.app_context():
     if "principal_aspirant_id" not in candidate_columns:
         db.session.execute(text("ALTER TABLE candidate ADD COLUMN principal_aspirant_id VARCHAR(80)"))
     db.session.execute(text("CREATE INDEX IF NOT EXISTS idx_candidate_principal_aspirant_id ON candidate (principal_aspirant_id)"))
+    if "id_copy_validated" not in candidate_columns:
+        add_column = "ADD COLUMN IF NOT EXISTS" if db.engine.dialect.name == "postgresql" else "ADD COLUMN"
+        db.session.execute(text(f"ALTER TABLE candidate {add_column} id_copy_validated BOOLEAN NOT NULL DEFAULT FALSE"))
     if "party_code" not in candidate_columns:
         db.session.execute(text("ALTER TABLE candidate ADD COLUMN party_code VARCHAR(10) NOT NULL DEFAULT 'ODM'"))
     db.session.execute(text("UPDATE candidate SET party_code='ODM' WHERE party_code IS NULL OR party_code=''"))
@@ -743,8 +747,13 @@ def candidate_required_documents(c):
         documents.append(CHAPTER_SIX_APPEAL_PDF_DOCUMENT)
     return documents
 
+def candidate_document_is_ready(candidate, field):
+    return bool(candidate and getattr(candidate, field, None)
+                and (field != "id_copy" or candidate.id_copy_validated))
+
+
 def candidate_missing_documents(c):
-    return [label for field,label in candidate_required_documents(c) if not getattr(c,field,None)]
+    return [label for field,label in candidate_required_documents(c) if not candidate_document_is_ready(c,field)]
 
 def candidate_nomination_payment_state(candidate, list_locked):
     """Evaluate saved application data before exposing payment instructions."""
@@ -757,7 +766,7 @@ def candidate_nomination_payment_state(candidate, list_locked):
 
     missing = [
         label for field,label in candidate_required_documents(candidate)
-        if field!="payment_receipts" and not getattr(candidate,field,None)
+        if field!="payment_receipts" and not candidate_document_is_ready(candidate,field)
     ]
     if not (candidate.photo and candidate.photo_validated):
         missing.insert(0,"Validated passport photo")
@@ -776,7 +785,7 @@ def receipt_payment_options(candidate, list_locked):
         return ()
     if not (candidate.photo and candidate.photo_validated and candidate.declarations_confirmed):
         return ()
-    if any(field != "payment_receipts" and not getattr(candidate, field, None)
+    if any(field != "payment_receipts" and not candidate_document_is_ready(candidate, field)
            for field, _ in candidate_required_documents(candidate)):
         return ()
     fee = ODM_NOMINATION_FEES.get(candidate.position)
@@ -851,7 +860,7 @@ def update_candidate_editable_fields(c, form):
 def candidate_document_catalog(c):
     return [
         ("passport_photo","Passport Photo",bool(c and c.photo and c.photo_validated)),
-        *[(field,label,bool(c and getattr(c,field,None))) for field,label in candidate_required_documents(c)]
+        *[(field,label,candidate_document_is_ready(c,field)) for field,label in candidate_required_documents(c)]
     ]
 
 def candidate_rejection_keys(c):
@@ -901,6 +910,8 @@ def save_candidate_uploads(c, allowed=None):
         if not upload or not str(upload.filename or "").strip():
             if field in removals:
                 setattr(c, field, None)
+                if field == "id_copy":
+                    c.id_copy_validated = False
             continue
         if field == "payment_receipts" and not receipt_allowed:
             errors.append("Save the required application details, then select an available payment method before uploading your receipt.")
@@ -913,6 +924,8 @@ def save_candidate_uploads(c, allowed=None):
             errors.append(str(exc))
         else:
             setattr(c,field,pdf)
+            if field == "id_copy":
+                c.id_copy_validated = True
             saved.add(field)
     return saved,errors
 
@@ -2562,7 +2575,8 @@ def save_candidate(c):
         rejected=c.approval_status=="rejected"
         applicable={key for key,_label,_present in candidate_document_catalog(c)}
         rejection_keys=set(candidate_rejection_keys(c)) & applicable if rejected else set()
-        saved_uploads,upload_errors=save_candidate_uploads(c,rejection_keys if rejected else None)
+        editable_documents = rejection_keys | ({"id_copy"} if not c.id_copy_validated else set())
+        saved_uploads,upload_errors=save_candidate_uploads(c,editable_documents if rejected else None)
         errors.extend(upload_errors)
         rejection_keys-=saved_uploads
         if rejection_keys:
