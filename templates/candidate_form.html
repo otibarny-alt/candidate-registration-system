@@ -64,7 +64,11 @@
 {% if candidate and candidate|attr(plwd_field) %}
 <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=plwd_field)}}">Saved PDF · View</a>
 {% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and plwd_field in rejected_document_keys)) %}
-<label class="saved-pdf-removal"><input type="checkbox" name="remove_saved_pdf" value="{{ plwd_field }}"> Remove saved PDF when I save</label>
+<span class="saved-pdf-removal">
+  <input type="hidden" name="remove_saved_pdf" value="{{ plwd_field }}" disabled>
+  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
+  <small class="saved-pdf-remove-status" role="status"></small>
+</span>
 {% endif %}
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
@@ -85,7 +89,11 @@
 {% if candidate and candidate|attr(resignation_field) %}
 <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=resignation_field)}}">Saved PDF · View</a>
 {% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and resignation_field in rejected_document_keys)) %}
-<label class="saved-pdf-removal"><input type="checkbox" name="remove_saved_pdf" value="{{ resignation_field }}"> Remove saved PDF when I save</label>
+<span class="saved-pdf-removal">
+  <input type="hidden" name="remove_saved_pdf" value="{{ resignation_field }}" disabled>
+  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
+  <small class="saved-pdf-remove-status" role="status"></small>
+</span>
 {% endif %}
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
@@ -106,7 +114,11 @@
 {% if candidate and candidate|attr(bankruptcy_field) %}
 <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=bankruptcy_field)}}">Saved PDF · View</a>
 {% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and bankruptcy_field in rejected_document_keys)) %}
-<label class="saved-pdf-removal"><input type="checkbox" name="remove_saved_pdf" value="{{ bankruptcy_field }}"> Remove saved PDF when I save</label>
+<span class="saved-pdf-removal">
+  <input type="hidden" name="remove_saved_pdf" value="{{ bankruptcy_field }}" disabled>
+  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
+  <small class="saved-pdf-remove-status" role="status"></small>
+</span>
 {% endif %}
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
@@ -127,7 +139,11 @@
 {% if candidate and candidate|attr(appeal_field) %}
 <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=appeal_field)}}">Saved PDF · View</a>
 {% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and appeal_field in rejected_document_keys)) %}
-<label class="saved-pdf-removal"><input type="checkbox" name="remove_saved_pdf" value="{{ appeal_field }}"> Remove saved PDF when I save</label>
+<span class="saved-pdf-removal">
+  <input type="hidden" name="remove_saved_pdf" value="{{ appeal_field }}" disabled>
+  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
+  <small class="saved-pdf-remove-status" role="status"></small>
+</span>
 {% endif %}
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
@@ -148,7 +164,11 @@
 {% if candidate and candidate|attr(chapter_six_field) %}
 <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=chapter_six_field)}}">Saved PDF · View</a>
 {% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and chapter_six_field in rejected_document_keys)) %}
-<label class="saved-pdf-removal"><input type="checkbox" name="remove_saved_pdf" value="{{ chapter_six_field }}"> Remove saved PDF when I save</label>
+<span class="saved-pdf-removal">
+  <input type="hidden" name="remove_saved_pdf" value="{{ chapter_six_field }}" disabled>
+  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
+  <small class="saved-pdf-remove-status" role="status"></small>
+</span>
 {% endif %}
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
@@ -257,7 +277,11 @@
     {% if candidate and candidate|attr(field) %}
     <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=field)}}">Saved PDF · View</a>
 {% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and field in rejected_document_keys)) %}
-<label class="saved-pdf-removal"><input type="checkbox" name="remove_saved_pdf" value="{{ field }}"> Remove saved PDF when I save</label>
+<span class="saved-pdf-removal">
+  <input type="hidden" name="remove_saved_pdf" value="{{ field }}" disabled>
+  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
+  <small class="saved-pdf-remove-status" role="status"></small>
+</span>
 {% endif %}
     {% endif %}
   </div>
@@ -271,7 +295,11 @@
     {% if candidate and candidate|attr(academic_field) %}
     <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=academic_field)}}">Saved PDF · View</a>
 {% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and academic_field in rejected_document_keys)) %}
-<label class="saved-pdf-removal"><input type="checkbox" name="remove_saved_pdf" value="{{ academic_field }}"> Remove saved PDF when I save</label>
+<span class="saved-pdf-removal">
+  <input type="hidden" name="remove_saved_pdf" value="{{ academic_field }}" disabled>
+  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
+  <small class="saved-pdf-remove-status" role="status"></small>
+</span>
 {% endif %}
     {% endif %}
   </div>
@@ -341,7 +369,7 @@
 .deputy-status-pending{background:#fff0cc;color:#704000}
 .deputy-status-rejected{background:#fbe3e4;color:#831e24}
 .saved-pdf-removal{display:inline-flex!important;align-items:center;gap:5px;margin:5px 0 5px 12px;color:#8b1a19;cursor:pointer;font-size:.9rem}
-.saved-pdf-removal input[type=checkbox]{width:auto;min-height:0;margin:0}
+.saved-pdf-removal .saved-pdf-remove-button{margin:0}
 </style>
 {% endif %}
 {% if not list_locked %}<div class="form-actions">
@@ -771,5 +799,16 @@ updateApplicationProgress();
 
 
 
+document.querySelectorAll('.saved-pdf-remove-button').forEach(button=>{
+  const control=button.closest('.saved-pdf-removal');
+  const removal=control.querySelector('input[name="remove_saved_pdf"]');
+  const status=control.querySelector('.saved-pdf-remove-status');
+  button.addEventListener('click',()=>{
+    const marked=removal.disabled;
+    removal.disabled=!marked;
+    button.textContent=marked ? 'Undo removal' : 'Remove';
+    status.textContent=marked ? 'Will be removed when you save.' : '';
+  });
+});
 </script>
 <script src="/static/photo_cropper.js?v=39"></script>
