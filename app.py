@@ -1899,6 +1899,14 @@ def logout():
     session.clear()
     return redirect(url_for("login"))
 
+def admin_filter_key(column):
+    """Match stored labels and hierarchy keys using the same area spelling."""
+    folded = func.lower(func.trim(column))
+    if db.engine.dialect.name == "postgresql":
+        return func.trim(func.regexp_replace(folded, "[^a-z0-9]+", "_", "g"), "_")
+    return func.trim(func.replace(func.replace(folded, "-", "_"), " ", "_"), "_")
+
+
 @app.get("/")
 def dashboard():
     if not logged_in():
@@ -1920,12 +1928,12 @@ def dashboard():
     if county_selected:
         query=Candidate.query.filter(
             Candidate.party_code==party_code,
-            func.lower(Candidate.county)==selected_filters["county"].lower(),
+            admin_filter_key(Candidate.county)==norm(selected_filters["county"]),
         )
         for field in ("constituency","ward","position"):
             value=selected_filters[field]
             if value:
-                query=query.filter(func.lower(getattr(Candidate,field))==value.lower())
+                query=query.filter(admin_filter_key(getattr(Candidate,field))==norm(value))
         candidates=query.order_by(Candidate.position,Candidate.constituency,Candidate.ward,Candidate.full_name).all()
     state=portal_state()
     return render_template(
