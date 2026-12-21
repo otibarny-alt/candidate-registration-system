@@ -151,6 +151,11 @@ POSITIONS=[
  ("mca","MCA","ward"),
 ]
 
+APPLICATION_POSITIONS = [
+    position for position in POSITIONS if position[0] not in {"president", "deputy_president"}
+]
+
+
 ODM_NOMINATION_FEES={
     "president": 1_000_000,
     "deputy_president": 500_000,
@@ -1378,7 +1383,8 @@ def render_candidate_form_page(candidate=None, **context):
         candidate=candidate,
         running_mate_portrait=running_mate_portrait,
         linked_deputy=deputy_portrait_context(candidate) if self_service else None,
-        positions=POSITIONS,
+        positions=[option for option in POSITIONS
+                   if option in APPLICATION_POSITIONS or (candidate and option[0] == candidate.position)],
         self_service=self_service,
         verified_member=verified_member,
         register_date_of_birth=membership_demographic(verified_member.get("date_of_birth")),
@@ -2459,8 +2465,8 @@ def save_candidate(c):
     position=f.get("position","").strip()
     scope=position_scope(position)
     name=f.get("full_name","").strip()
-    if not name or position not in dict((k,label) for k,label,_ in POSITIONS):
-        return render_candidate_form_page(c,error="Full name and position are required.")
+    if not name or position not in dict((k,label) for k,label,_ in APPLICATION_POSITIONS):
+        return render_candidate_form_page(c,error="Enter your full name and select an available position."),400
 
     is_new = c is None
     if is_new:
