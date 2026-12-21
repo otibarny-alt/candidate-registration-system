@@ -16,6 +16,7 @@ from sqlalchemy import inspect, text, func
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.security import check_password_hash
 from pypdf import PdfReader
+from kenyan_id_upload import validate_kenyan_id_copy
 from party_branding_client import get_brand, register_party_branding
 from agent_stations import area_key, permitted_station, polling_stations
 import agent_assignments
@@ -903,6 +904,8 @@ def save_candidate_uploads(c, allowed=None):
             continue
         try:
             pdf=validated_pdf_upload(upload,label,max_pages=2 if field=="summarized_cv" else None)
+            if field=="id_copy":
+                validate_kenyan_id_copy(pdf,c.national_id)
         except ValueError as exc:
             errors.append(str(exc))
         else:

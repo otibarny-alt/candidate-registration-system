@@ -238,6 +238,7 @@
     {% if field != 'payment_receipts' %}<input type="file" id="{{field}}" name="{{field}}" accept="application/pdf,.pdf"
       {% if existing_candidate and candidate.approval_status not in ['pending','not_submitted'] and field not in rejected_document_keys %}disabled{% endif %}>
     {% endif %}
+    {% if field == 'id_copy' %}<small class="muted">Upload one PDF page showing the complete front and back of your Kenyan National ID. Colour and black-and-white scans are accepted. Make sure the ID number is readable.</small>{% endif %}
     {% if candidate and candidate|attr(field) %}
     <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=field)}}">Saved PDF · View</a>
     {% endif %}
