@@ -871,11 +871,12 @@ def candidate_rejection_labels(c):
 
 def save_candidate_uploads(c, allowed=None):
     """Apply valid uploads independently, retaining any saved version on error."""
+    removals = set(request.form.getlist("remove_saved_pdf"))
     receipt = request.files.get("payment_receipts")
     selected_method = request.form.get("nomination_payment_method", "").strip()
     receipt_allowed = False
     if receipt and str(receipt.filename or "").strip():
-        receipt_allowed = selected_method in {
+        receipt_allowed = not (removals - {"payment_receipts"}) and selected_method in {
             method for method, _, _ in receipt_payment_options(c, candidate_list_is_final())
         }
     saved=set()
@@ -898,6 +899,8 @@ def save_candidate_uploads(c, allowed=None):
             continue
         upload=request.files.get(field)
         if not upload or not str(upload.filename or "").strip():
+            if field in removals:
+                setattr(c, field, None)
             continue
         if field == "payment_receipts" and not receipt_allowed:
             errors.append("Save the required application details, then select an available payment method before uploading your receipt.")
