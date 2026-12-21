@@ -764,6 +764,47 @@ def candidate_nomination_payment_state(candidate, list_locked):
         missing.insert(0,"All declaration answers")
     return ("incomplete" if missing else "ready"), missing
 
+def receipt_payment_options(candidate, list_locked):
+    """Offer configured methods only once the saved application is ready."""
+    if not candidate or list_locked or normalized_party_code(candidate.party_code) != "ODM":
+        return ()
+    status = candidate.approval_status
+    if status not in {"not_submitted", "pending"} and not (
+        status == "rejected" and "payment_receipts" in candidate_rejection_keys(candidate)
+    ):
+        return ()
+    if not (candidate.photo and candidate.photo_validated and candidate.declarations_confirmed):
+        return ()
+    if any(field != "payment_receipts" and not getattr(candidate, field, None)
+           for field, _ in candidate_required_documents(candidate)):
+        return ()
+    fee = ODM_NOMINATION_FEES.get(candidate.position)
+    gender = str(candidate.gender or "").strip().lower()
+    if fee is None or gender not in {"m", "male", "f", "female"}:
+        return ()
+    male = gender in {"m", "male"}
+    if candidate.position == "woman_rep" and male:
+        return ()
+    raw = str(candidate.date_of_birth or "").strip()
+    iso = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T ])", raw)
+    local = re.fullmatch(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})", raw)
+    if not iso and not local:
+        return ()
+    try:
+        year, month, day = map(int, iso.groups() if iso else reversed(local.groups()))
+        birthday = datetime(year, month, day).date()
+    except ValueError:
+        return ()
+    today = datetime.now(ZoneInfo("Africa/Nairobi")).date()
+    age = today.year - birthday.year - ((today.month, today.day) < (birthday.month, birthday.day))
+    if age < 18:
+        return ()
+    if not male or age < 35 or candidate.living_with_disability:
+        fee /= 2
+    return tuple((method, details, limit) for method, details, limit in nomination_payment_options()
+                 if details and (limit is None or fee <= limit))
+
+
 def candidate_application_progress(c):
     documents=candidate_required_documents(c) if c else list(PDF_DOCUMENTS)
     total=1+len(documents)
@@ -829,6 +870,13 @@ def candidate_rejection_labels(c):
 
 def save_candidate_uploads(c, allowed=None):
     """Apply valid uploads independently, retaining any saved version on error."""
+    receipt = request.files.get("payment_receipts")
+    selected_method = request.form.get("nomination_payment_method", "").strip()
+    receipt_allowed = False
+    if receipt and str(receipt.filename or "").strip():
+        receipt_allowed = selected_method in {
+            method for method, _, _ in receipt_payment_options(c, candidate_list_is_final())
+        }
     saved=set()
     errors=[]
     if allowed is None or "passport_photo" in allowed:
@@ -849,6 +897,9 @@ def save_candidate_uploads(c, allowed=None):
             continue
         upload=request.files.get(field)
         if not upload or not str(upload.filename or "").strip():
+            continue
+        if field == "payment_receipts" and not receipt_allowed:
+            errors.append("Save the required application details, then select an available payment method before uploading your receipt.")
             continue
         try:
             pdf=validated_pdf_upload(upload,label,max_pages=2 if field=="summarized_cv" else None)
@@ -1397,7 +1448,7 @@ def render_candidate_form_page(candidate=None, **context):
         nomination_fee_date=datetime.now(ZoneInfo("Africa/Nairobi")).date().isoformat(),
         nomination_payment_state=payment_state,
         nomination_payment_missing=payment_missing,
-        nomination_payment_options=nomination_payment_options() if payment_state=="ready" else (),
+        nomination_payment_options=receipt_payment_options(candidate,list_locked),
         governor_pdf_document=GOVERNOR_PDF_DOCUMENT,
         plwd_pdf_document=PLWD_PDF_DOCUMENT,
         public_officer_pdf_document=PUBLIC_OFFICER_PDF_DOCUMENT,
