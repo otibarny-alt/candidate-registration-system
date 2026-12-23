@@ -668,14 +668,22 @@ def linked_deputy_photo():
 def ballot_running_mates(rows):
     principals = {row.candidate_id: row for row in rows if row.position in DEPUTY_PRINCIPALS.values()}
     governor_ids = [code for code, row in principals.items() if row.position == "governor"]
-    pending_deputies = []
+    linked_deputies = []
     if governor_ids:
-        pending_deputies = Candidate.query.filter_by(
-            position="deputy_governor", status="active", approval_status="pending",
+        # The admin list groups saved, incomplete applications under Pending.
+        # Include their saved portrait only when the deputy already has a ticket link.
+        linked_deputies = Candidate.query.filter_by(
+            position="deputy_governor", status="active",
             party_code=principals[governor_ids[0]].party_code,
-        ).filter(Candidate.principal_aspirant_id.in_(governor_ids)).order_by(Candidate.id.desc()).all()
+        ).filter(
+            Candidate.principal_aspirant_id.in_(governor_ids),
+            Candidate.approval_status.in_(("approved", "pending", "not_submitted")),
+            Candidate.photo.isnot(None),
+        ).order_by(Candidate.id.desc()).all()
+        priority = {"approved": 0, "pending": 1, "not_submitted": 2}
+        linked_deputies.sort(key=lambda deputy: priority[deputy.approval_status])
     mates = {}
-    for deputy in [*rows, *pending_deputies]:
+    for deputy in [*linked_deputies, *rows]:
         principal = principals.get(deputy.principal_aspirant_id)
         if not principal or DEPUTY_PRINCIPALS.get(deputy.position) != principal.position:
             continue
