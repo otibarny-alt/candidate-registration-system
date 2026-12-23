@@ -667,17 +667,25 @@ def linked_deputy_photo():
 
 def ballot_running_mates(rows):
     principals = {row.candidate_id: row for row in rows if row.position in DEPUTY_PRINCIPALS.values()}
+    governor_ids = [code for code, row in principals.items() if row.position == "governor"]
+    pending_deputies = []
+    if governor_ids:
+        pending_deputies = Candidate.query.filter_by(
+            position="deputy_governor", status="active", approval_status="pending",
+            party_code=principals[governor_ids[0]].party_code,
+        ).filter(Candidate.principal_aspirant_id.in_(governor_ids)).order_by(Candidate.id.desc()).all()
     mates = {}
-    for deputy in rows:
+    for deputy in [*rows, *pending_deputies]:
         principal = principals.get(deputy.principal_aspirant_id)
         if not principal or DEPUTY_PRINCIPALS.get(deputy.position) != principal.position:
             continue
         if principal.position == "governor" and norm(deputy.county) != norm(principal.county):
             continue
-        mates[principal.candidate_id] = {
+        mates.setdefault(principal.candidate_id, {
             "name": deputy.full_name,
-            "photo_url": url_for("candidate_photo", candidate_id=deputy.id, _external=True),
-        }
+            "photo_url": url_for("candidate_photo", candidate_id=deputy.id, _external=True,
+                                 v=deputy.application_date or "") if deputy.photo else None,
+        })
     return mates
 
 
