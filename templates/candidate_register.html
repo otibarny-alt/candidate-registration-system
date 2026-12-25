@@ -1,9 +1,12 @@
+{% set route_map = request.url_rule.map if request.url_rule else none %}
+{% set uda_status_route = route_map and route_map.is_endpoint_expecting('uda_candidate_access') %}
+{% set uda_register_route = route_map and route_map.is_endpoint_expecting('uda_candidate_register') %}
 {% set uda_portal = request.endpoint in ('uda_candidate_access', 'uda_candidate_register') or party_brand.abbreviation == 'UDA' %}
 <!doctype html><link rel=stylesheet href=/static/style.css><meta name=viewport content="width=device-width,initial-scale=1">
 <div class=wrap><div class="card narrow">
 {% if uda_portal %}
 <img src="{{ url_for('static', filename='uda-logo.webp') }}" alt="United Democratic Alliance" style="display:block;width:100px;max-width:30%;height:auto;margin:0 auto 1rem">
-<nav class="portal-card-nav"><a href="https://uda-nominations.onrender.com/">Main Dashboard</a><a href="{{ url_for('uda_candidate_access') }}">View Application Status</a></nav>
+<nav class="portal-card-nav"><a href="https://uda-nominations.onrender.com/">Main Dashboard</a><a href="{{ url_for('uda_candidate_access' if uda_status_route else 'candidate_access') }}">View Application Status</a></nav>
 {% else %}
 <img class="candidate-portal-banner" src="{{ party_brand.header_url or url_for('static', filename='odm_orange_voting_banner.png') }}" alt="{{ party_brand.abbreviation }} 2027 Party Primaries Voting System">
 <nav class="portal-card-nav"><a href="{{url_for('main_navigation_dashboard')}}">Main Dashboard</a><a href="{{url_for('candidate_access')}}">View Application Status</a></nav>
@@ -11,7 +14,7 @@
 <h1>New Aspirant Application</h1>
 <p>Enter your National ID and the phone number registered in Party Membership Registration. After your identity is confirmed, the new application form will open.</p>
 {% if error %}<div class=error>{{error}}</div>{% endif %}
-<form method=post{% if uda_portal %} action="{{ url_for('uda_candidate_register') }}"{% endif %} autocomplete=off>
+<form method=post{% if uda_portal %} action="{{ url_for('uda_candidate_register' if uda_status_route and uda_register_route else 'candidate_register') }}"{% endif %} autocomplete=off>
 <label>National ID</label><input name=national_id inputmode=numeric autocomplete=off required>
 <label>Registered Phone Number</label><input id=registered_phone name=phone type=tel inputmode=tel autocomplete=off autocapitalize=off spellcheck=false data-lpignore=true data-1p-ignore required>
 <button>Verify and Start Registration</button>

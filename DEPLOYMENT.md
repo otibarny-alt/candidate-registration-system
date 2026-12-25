@@ -1,10 +1,8 @@
-# Candidate registration service
+# Candidate Registration Render service
 
-Apply app.patch to the current candidate registration repository with
-`git apply app.patch`, preserving any newer code in app.py. Copy the two
-templates and static asset to their matching paths and deploy the
-candidate-registration-system service.
-
-The UDA registration screen links to /uda/candidate-access. Both screens
-link back to the UDA launcher. The previous active-party check is still
-enforced before creating a UDA candidate session.
+Copy templates/ and static/ into the existing candidate registration source
+and redeploy candidate-registration-system. This update does not replace app.py.
+It supports both the original candidate routes and the newer UDA routes.
+Verify the UDA registration page and View Application Status after deployment.
+If the server still returns HTTP 500, inspect the traceback in this service's
+Render Logs for the failing GET request.
