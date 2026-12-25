@@ -1,11 +1,17 @@
+{% set uda_portal = request.endpoint in ('uda_candidate_access', 'uda_candidate_register') or party_brand.abbreviation == 'UDA' %}
 <!doctype html><link rel=stylesheet href=/static/style.css><meta name=viewport content="width=device-width,initial-scale=1">
 <div class=wrap><div class="card narrow">
+{% if uda_portal %}
+<img src="{{ url_for('static', filename='uda-logo.webp') }}" alt="United Democratic Alliance" style="display:block;width:100px;max-width:30%;height:auto;margin:0 auto 1rem">
+<nav class="portal-card-nav"><a href="https://uda-nominations.onrender.com/">Main Dashboard</a><a href="{{ url_for('uda_candidate_access') }}">View Application Status</a></nav>
+{% else %}
 <img class="candidate-portal-banner" src="{{ party_brand.header_url or url_for('static', filename='odm_orange_voting_banner.png') }}" alt="{{ party_brand.abbreviation }} 2027 Party Primaries Voting System">
 <nav class="portal-card-nav"><a href="{{url_for('main_navigation_dashboard')}}">Main Dashboard</a><a href="{{url_for('candidate_access')}}">View Application Status</a></nav>
+{% endif %}
 <h1>New Aspirant Application</h1>
 <p>Enter your National ID and the phone number registered in Party Membership Registration. After your identity is confirmed, the new application form will open.</p>
 {% if error %}<div class=error>{{error}}</div>{% endif %}
-<form method=post autocomplete=off>
+<form method=post{% if uda_portal %} action="{{ url_for('uda_candidate_register') }}"{% endif %} autocomplete=off>
 <label>National ID</label><input name=national_id inputmode=numeric autocomplete=off required>
 <label>Registered Phone Number</label><input id=registered_phone name=phone type=tel inputmode=tel autocomplete=off autocapitalize=off spellcheck=false data-lpignore=true data-1p-ignore required>
 <button>Verify and Start Registration</button>
