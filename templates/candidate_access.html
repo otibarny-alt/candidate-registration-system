@@ -1,8 +1,9 @@
 {% set routes = request.url_rule.map.iter_rules() | map(attribute='endpoint') | list if request.url_rule else [] %}
 {% set uda_status_route = 'uda_candidate_access' in routes %}
 {% set uda_register_route = 'uda_candidate_register' in routes %}
-{% set uda_portal = request.endpoint in ('uda_candidate_access', 'uda_candidate_register') or party_brand.abbreviation == 'UDA' %}
-{% set access_endpoint = 'uda_candidate_access' if uda_portal and uda_status_route else 'candidate_access' %}
+{% set odm_portal = request.endpoint in ('odm_candidate_access', 'odm_candidate_register') %}
+{% set uda_portal = request.endpoint in ('uda_candidate_access', 'uda_candidate_register') or (request.endpoint not in ('odm_candidate_access', 'odm_candidate_register') and party_brand.abbreviation == 'UDA') %}
+{% set access_endpoint = 'uda_candidate_access' if uda_portal and uda_status_route else ('odm_candidate_access' if odm_portal else 'candidate_access') %}
 <!doctype html><link rel=stylesheet href=/static/style.css><meta name=viewport content="width=device-width,initial-scale=1">
 {% set agent_sign_in = request.args.get('next') == 'agents' %}
 <title>{{ 'Aspirant Agents Sign-In' if agent_sign_in else 'Aspirant Application Access' }}</title>
@@ -12,7 +13,7 @@
 <nav class="portal-card-nav"><a href="https://uda-nominations.onrender.com/">Main Dashboard</a>{% if not agent_sign_in %}<a href="{{ url_for('uda_candidate_register' if uda_register_route else 'candidate_register') }}">New Aspirant Application</a>{% endif %}</nav>
 {% else %}
 <img class="candidate-portal-banner" src="{{ party_brand.header_url or url_for('static', filename='odm_orange_voting_banner.png') }}" alt="{{ party_brand.abbreviation }} 2027 Party Primaries Voting System">
-<nav class="portal-card-nav"><a href="{{url_for('main_navigation_dashboard')}}">Main Dashboard</a>{% if not agent_sign_in %}<a href="{{url_for('candidate_register')}}">New Aspirant Application</a>{% endif %}</nav>
+<nav class="portal-card-nav"><a href="{{url_for('main_navigation_dashboard')}}">Main Dashboard</a>{% if not agent_sign_in %}<a href="{{url_for('odm_candidate_register' if odm_portal else 'candidate_register')}}">New Aspirant Application</a>{% endif %}</nav>
 {% endif %}
 {% if agent_sign_in %}
 <h1>Aspirant Agents Sign-In</h1>

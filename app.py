@@ -371,6 +371,13 @@ def normalized_party_code(value=None):
 def active_candidate_party_code():
     return normalized_party_code((get_brand() or {}).get("code"))
 
+def explicit_candidate_entry_party():
+    return {
+        "uda_candidate_register": "UDA", "uda_candidate_access": "UDA",
+        "odm_candidate_register": "ODM", "odm_candidate_access": "ODM",
+    }.get(request.endpoint)
+
+
 def candidate_session_party_code():
     return normalized_party_code(session.get("candidate_party_code") or active_candidate_party_code())
 
@@ -378,6 +385,7 @@ def candidate_session_party_code():
 def prevent_cross_party_candidate_session():
     """Never show one party's application under the other party's branding."""
     if (candidate_logged_in() and not logged_in() and
+        not session.get("candidate_entry_party_pinned") and
         request.path.startswith("/candidate") and
         request.endpoint not in {"candidate_logout","candidate_access","candidate_register"} and
         candidate_session_party_code()!=active_candidate_party_code()):
@@ -667,33 +675,17 @@ def linked_deputy_photo():
 
 def ballot_running_mates(rows):
     principals = {row.candidate_id: row for row in rows if row.position in DEPUTY_PRINCIPALS.values()}
-    governor_ids = [code for code, row in principals.items() if row.position == "governor"]
-    linked_deputies = []
-    if governor_ids:
-        # The admin list groups saved, incomplete applications under Pending.
-        # Include their saved portrait only when the deputy already has a ticket link.
-        linked_deputies = Candidate.query.filter_by(
-            position="deputy_governor", status="active",
-            party_code=principals[governor_ids[0]].party_code,
-        ).filter(
-            Candidate.principal_aspirant_id.in_(governor_ids),
-            Candidate.approval_status.in_(("approved", "pending", "not_submitted")),
-            Candidate.photo.isnot(None),
-        ).order_by(Candidate.id.desc()).all()
-        priority = {"approved": 0, "pending": 1, "not_submitted": 2}
-        linked_deputies.sort(key=lambda deputy: priority[deputy.approval_status])
     mates = {}
-    for deputy in [*linked_deputies, *rows]:
+    for deputy in rows:
         principal = principals.get(deputy.principal_aspirant_id)
         if not principal or DEPUTY_PRINCIPALS.get(deputy.position) != principal.position:
             continue
         if principal.position == "governor" and norm(deputy.county) != norm(principal.county):
             continue
-        mates.setdefault(principal.candidate_id, {
+        mates[principal.candidate_id] = {
             "name": deputy.full_name,
-            "photo_url": url_for("candidate_photo", candidate_id=deputy.id, _external=True,
-                                 v=deputy.application_date or "") if deputy.photo else None,
-        })
+            "photo_url": url_for("candidate_photo", candidate_id=deputy.id, _external=True),
+        }
     return mates
 
 
@@ -1701,6 +1693,8 @@ def login_post():
     session["admin"]=True
     return redirect(url_for("dashboard"))
 
+@app.route("/odm/candidate-access",methods=["GET","POST"],endpoint="odm_candidate_access")
+@app.route("/uda/candidate-access",methods=["GET","POST"],endpoint="uda_candidate_access")
 @app.route("/candidate-access",methods=["GET","POST"])
 def candidate_access():
     if request.method=="GET":
@@ -1723,7 +1717,8 @@ def candidate_access():
     if not member or not registered_phone or not hmac.compare_digest(registered_phone,phone_key(phone)):
         record_candidate_login_failure(client_key)
         return render_template("candidate_access.html",error="The National ID and phone number do not match the membership record."),403
-    party_code=active_candidate_party_code()
+    entry_party=explicit_candidate_entry_party()
+    party_code=entry_party or active_candidate_party_code()
     if not existing_candidate_for_national_id(national_id,party_code=party_code):
         if request.args.get("next")=="agents":
             return render_template("candidate_access.html",error="No aspirant application was found for this National ID. Agent assignments are available to approved aspirants."),404
@@ -1732,9 +1727,12 @@ def candidate_access():
     session.clear()
     session["candidate_national_id"]=national_id
     session["candidate_party_code"]=party_code
+    session["candidate_entry_party_pinned"]=bool(entry_party)
     session["candidate_member"]={k:(member.get(k,False) if k=="geography_verified" else str(member.get(k,"") or "")) for k in ("national_id","full_name","phone","date_of_birth","gender","email","membership_no","county","constituency","ward","polling_station","polling_station_code","geography_verified")}
     return redirect(url_for("candidate_agents" if request.args.get("next")=="agents" else "candidate_home"))
 
+@app.route("/odm/candidate/register",methods=["GET","POST"],endpoint="odm_candidate_register")
+@app.route("/uda/candidate/register",methods=["GET","POST"],endpoint="uda_candidate_register")
 @app.route("/candidate/register",methods=["GET","POST"])
 def candidate_register():
     if request.method=="GET":
@@ -1757,30 +1755,23 @@ def candidate_register():
     if not member or not registered_phone or not hmac.compare_digest(registered_phone,phone_key(phone)):
         record_candidate_login_failure(client_key)
         return render_template("candidate_register.html",error="The National ID and phone number do not match the membership record."),403
-    party_code=active_candidate_party_code()
+    entry_party=explicit_candidate_entry_party()
+    party_code=entry_party or active_candidate_party_code()
+    other_party="ODM" if party_code=="UDA" else "UDA"
+    if existing_candidate_for_national_id(national_id,party_code=other_party):
+        return render_template("candidate_register.html",error="This National ID already has an application with another party."),409
     existing=existing_candidate_for_national_id(national_id,party_code=party_code)
     if existing:
         return render_template("candidate_register.html",error=f"This National ID already has an aspirant application {existing.candidate_id}. Use View Application Status to open it."),409
-    if candidate_list_is_final():
+    if portal_state(party_code).candidate_list_final:
         return render_template("candidate_list_final.html"),423
     _CANDIDATE_LOGIN_ATTEMPTS.pop(client_key,None)
     session.clear()
     session["candidate_national_id"]=national_id
     session["candidate_party_code"]=party_code
+    session["candidate_entry_party_pinned"]=bool(entry_party)
     session["candidate_member"]={k:(member.get(k,False) if k=="geography_verified" else str(member.get(k,"") or "")) for k in ("national_id","full_name","phone","date_of_birth","gender","email","membership_no","county","constituency","ward","polling_station","polling_station_code","geography_verified")}
     return redirect(url_for("candidate_new"))
-
-@app.get("/odm/candidate/register")
-def odm_candidate_register():
-    if active_candidate_party_code()!="ODM":
-        return render_template("candidate_register.html",error="ODM aspirant registration is not active. Ask the administrator to select ODM branding first."),409
-    return redirect(url_for("candidate_register"))
-
-@app.get("/uda/candidate/register")
-def uda_candidate_register():
-    if active_candidate_party_code()!="UDA":
-        return render_template("candidate_register.html",error="UDA aspirant registration is not active. Ask the administrator to select UDA branding first."),409
-    return redirect(url_for("candidate_register"))
 
 @app.get("/candidate/logout")
 def candidate_logout():
@@ -1837,7 +1828,7 @@ def candidate_agents():
             return redirect(url_for("authorized_candidate_agents"))
         return redirect(url_for("candidate_access", next="agents"))
     # A simultaneous administrator login never broadens a candidate's area.
-    if candidate_session_party_code()!=active_candidate_party_code():
+    if not session.get("candidate_entry_party_pinned") and candidate_session_party_code()!=active_candidate_party_code():
         return redirect(url_for("candidate_access", next="agents"))
     candidate = editable_candidate_agent_scope(lock=request.method=="POST" and request.form.get("action")!="verify")
     if candidate is None:
@@ -1963,7 +1954,7 @@ def candidate_agents():
 
 @app.post("/candidate/agents/email-report")
 def email_candidate_agent_report():
-    if not candidate_logged_in() or candidate_session_party_code()!=active_candidate_party_code():
+    if not candidate_logged_in() or (not session.get("candidate_entry_party_pinned") and candidate_session_party_code()!=active_candidate_party_code()):
         return redirect(url_for("candidate_access",next="agents"))
     token=str(session.get("candidate_agents_csrf") or "")
     if not token or not hmac.compare_digest(request.form.get("csrf_token","").encode(),token.encode()):
@@ -2659,6 +2650,11 @@ def save_candidate(c):
         abort(403)
     if not national_id:
         return render_candidate_form_page(c,error="National ID is required and must be verified against Kobo Membership Registration.")
+
+    other_party="ODM" if normalized_party_code(c.party_code)=="UDA" else "UDA"
+    if existing_candidate_for_national_id(national_id,c.id,party_code=other_party):
+        db.session.rollback()
+        return render_candidate_form_page(None,error="This National ID already has an application with another party."),409
 
     duplicate=existing_candidate_for_national_id(national_id, c.id if c else None,party_code=normalized_party_code(c.party_code))
     if duplicate:

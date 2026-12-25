@@ -1,8 +1,13 @@
-# Candidate Registration Render service
+# Candidate registration service
 
-Copy templates/ and static/ into the existing candidate registration source
-and redeploy candidate-registration-system. This update does not replace app.py.
-It supports both the original candidate routes and the newer UDA routes.
-Verify the UDA registration page and View Application Status after deployment.
-If the server still returns HTTP 500, inspect the traceback in this service's
-Render Logs for the failing GET request.
+Apply app.patch to the existing app.py with git apply after checking it with
+git apply --check. The included complete app.py is based on the Verify ID
+Button release and is an alternative only for that same baseline. Copy the
+templates and static files alongside the patched app. Redeploy
+candidate-registration-system.
+
+Use /odm/candidate/register and /uda/candidate/register concurrently. Each
+URL fixes the party for the verified candidate session. Templates and server
+changes should be deployed together. Candidate list locks remain per party.
+Existing duplicate records are preserved. New cross-party applications are
+checked at entry and under the existing transaction lock at save.
