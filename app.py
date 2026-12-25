@@ -1574,19 +1574,25 @@ def competitor_gallery_query(applicant, party_code, fields):
     return query
 
 
+def gallery_request_context():
+    uda = request.endpoint.startswith("uda_")
+    return ("UDA" if uda else active_candidate_party_code()), ("uda_" if uda else "")
+
+
+@app.get("/uda/candidate-applicants", endpoint="uda_public_candidate_applicants")
 @app.get("/candidate-applicants")
 @app.get("/public/candidate-applicants")
 def public_candidate_applicants():
+    party, prefix = gallery_request_context()
     national_id=session.get("public_gallery_voter_id")
-    if not national_id:
-        return redirect(url_for("public_candidate_applicants_login"))
-    party=active_candidate_party_code()
+    if not national_id or session.get("public_gallery_party") != party:
+        return redirect(url_for(prefix+"public_candidate_applicants_login"))
     applicant,contest,fields=competitor_gallery_scope(national_id,party)
     if not applicant:
-        for key in ("public_gallery_voter_id","public_gallery_voter_name","public_gallery_logout_csrf"):
+        for key in ("public_gallery_voter_id","public_gallery_voter_name","public_gallery_logout_csrf","public_gallery_party"):
             session.pop(key,None)
         session["public_gallery_error"]="An active aspirant application is required to view competitors for the current party."
-        return redirect(url_for("public_candidate_applicants_login"))
+        return redirect(url_for(prefix+"public_candidate_applicants_login"))
 
     contest_aspirants=[]
     if contest:
@@ -1596,7 +1602,7 @@ def public_candidate_applicants():
         ).order_by(Candidate.full_name,Candidate.id).all()
     response=app.make_response(render_template(
         "public_candidate_applicants.html", candidates=contest_aspirants,
-        applicant=applicant, party=party, contest_title=contest[0] if contest else "",
+        applicant=applicant, party=party, gallery_route_prefix=prefix, contest_title=contest[0] if contest else "",
         contest_area=" · ".join(getattr(applicant,field).replace("_"," ").title() for field in reversed(fields))
             if fields else "National" if contest else "",
         gallery_logout_csrf=session.setdefault("public_gallery_logout_csrf",secrets.token_urlsafe(24)),
@@ -1605,9 +1611,12 @@ def public_candidate_applicants():
     return response
 
 
+@app.get("/uda/candidate-applicants/photo/<int:candidate_id>", endpoint="uda_competitor_gallery_photo")
 @app.get("/candidate-applicants/photo/<int:candidate_id>")
 def competitor_gallery_photo(candidate_id):
-    party=active_candidate_party_code()
+    party, _ = gallery_request_context()
+    if session.get("public_gallery_party") != party:
+        abort(404)
     applicant,contest,fields=competitor_gallery_scope(session.get("public_gallery_voter_id"),party)
     if not contest:
         abort(404)
@@ -1622,10 +1631,12 @@ def competitor_gallery_photo(candidate_id):
     return response
 
 
+@app.route("/uda/candidate-applicants/login",methods=["GET","POST"],endpoint="uda_public_candidate_applicants_login")
 @app.route("/candidate-applicants/login",methods=["GET","POST"])
 def public_candidate_applicants_login():
-    if session.get("public_gallery_voter_id"):
-        return redirect(url_for("public_candidate_applicants"))
+    party, prefix = gallery_request_context()
+    if session.get("public_gallery_voter_id") and session.get("public_gallery_party") == party:
+        return redirect(url_for(prefix+"public_candidate_applicants"))
     token=session.get("public_gallery_login_csrf") or secrets.token_urlsafe(24)
     session["public_gallery_login_csrf"]=token
     error=session.pop("public_gallery_error",None)
@@ -1648,27 +1659,33 @@ def public_candidate_applicants_login():
                 if not member or not registered_phone or not hmac.compare_digest(registered_phone,phone_key(phone)):
                     record_candidate_login_failure(client_key)
                     error="The National ID and phone number do not match an active registered voter."
-                elif not competitor_gallery_scope(national_id,active_candidate_party_code())[0]:
+                elif not competitor_gallery_scope(national_id,party)[0]:
                     error="An active aspirant application is required to view competitors for the current party."
                 else:
                     _CANDIDATE_LOGIN_ATTEMPTS.pop(client_key,None)
                     session["public_gallery_voter_id"]=national_id
+                    session["public_gallery_party"]=party
+                    session.pop("public_gallery_logout_csrf",None)
                     session.pop("public_gallery_login_csrf",None)
-                    return redirect(url_for("public_candidate_applicants"))
+                    return redirect(url_for(prefix+"public_candidate_applicants"))
             except Exception:
                 app.logger.exception("Public aspirant gallery voter login failed")
                 error="The voters register could not be checked. Please try again."
-    return render_template("public_candidate_applicants_login.html",error=error,csrf_token=token)
+    return render_template("public_candidate_applicants_login.html",error=error,csrf_token=token,gallery_route_prefix=prefix)
 
+@app.post("/uda/candidate-applicants/logout",endpoint="uda_public_candidate_applicants_logout")
 @app.post("/candidate-applicants/logout")
 def public_candidate_applicants_logout():
+    party, prefix = gallery_request_context()
+    if session.get("public_gallery_party") != party:
+        abort(400)
     supplied=request.form.get("csrf_token","")
     expected=session.get("public_gallery_logout_csrf","")
     if not supplied or not expected or not hmac.compare_digest(supplied,expected):
         abort(400)
-    for key in ("public_gallery_voter_id","public_gallery_voter_name","public_gallery_logout_csrf"):
+    for key in ("public_gallery_voter_id","public_gallery_voter_name","public_gallery_logout_csrf","public_gallery_party"):
         session.pop(key,None)
-    return redirect(url_for("public_candidate_applicants_login"))
+    return redirect(url_for(prefix+"public_candidate_applicants_login"))
 
 @app.get("/candidate-applicants/banner/<party_code>")
 def public_candidate_applicant_banner(party_code):

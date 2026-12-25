@@ -8,9 +8,9 @@
 </head>
 <body><main class="public-applicant-shell">
 <nav class="public-applicant-nav">
-  <a href="{{ url_for('main_navigation_dashboard') }}">← Back to Main Navigation</a>
+  <a href="{{ 'https://uda-nominations.onrender.com/' if gallery_route_prefix else url_for('main_navigation_dashboard') }}">← Back to Main Navigation</a>
   <span class="public-gallery-voter">Signed in: {{ applicant.full_name }}</span>
-  <form method="post" action="{{ url_for('public_candidate_applicants_logout') }}">
+  <form method="post" action="{{ url_for((gallery_route_prefix|default('')) ~ 'public_candidate_applicants_logout') }}">
     <input type="hidden" name="csrf_token" value="{{ gallery_logout_csrf }}">
     <button type="submit">Log Out</button>
   </form>
@@ -21,22 +21,20 @@
   {% if contest_title %}<p>{{ contest_title }} · {{ contest_area }}</p>{% endif %}
 </header>
 {% if contest_title %}
-  <div class="public-applicant-summary"><strong>{{ candidates|length }}</strong> aspirant{% if candidates|length != 1 %}s{% endif %} in your contest, including you.</div>
-  <section class="public-applicant-grid" aria-label="Aspirants in your contest">
+  <div class="public-applicant-summary"><strong>{{ candidates|length }}</strong> competitor{% if candidates|length != 1 %}s{% endif %} in your contest.</div>
+  <section class="public-applicant-grid" aria-label="Your competitors">
   {% for candidate in candidates %}
     <article class="public-applicant-card">
       {% if candidate.has_photo %}
-      <div class="public-applicant-photo"><img src="{{ url_for('competitor_gallery_photo', candidate_id=candidate.id) }}" alt="Portrait of {{ candidate.full_name }}" loading="lazy"></div>
+      <div class="public-applicant-photo"><img src="{{ url_for((gallery_route_prefix|default('')) ~ 'competitor_gallery_photo', candidate_id=candidate.id) }}" alt="Portrait of {{ candidate.full_name }}" loading="lazy"></div>
       {% endif %}
       <div class="public-applicant-details">
-        <h2>{{ candidate.full_name }}{% if candidate.id == applicant.id %} <small>(You)</small>{% endif %}</h2>
-        {% set status = candidate.approval_status %}
-        {% set status_label = {'approved': 'Accepted', 'pending': 'Pending', 'rejected': 'Rejected', 'not_submitted': 'Not submitted'}.get(status, 'Pending') %}
-        <span class="public-status public-status-{{ status if status in ('approved', 'rejected', 'not_submitted') else 'pending' }}">{{ status_label }}</span>
+        <h2>{{ candidate.full_name }}</h2>
+        <span class="public-status public-status-{{ candidate.approval_status }}">{{ 'Accepted' if candidate.approval_status == 'approved' else 'Pending' }}</span>
       </div>
     </article>
   {% else %}
-    <div class="public-applicant-empty">No aspirants are listed for your contest.</div>
+    <div class="public-applicant-empty">No other submitted applications are listed for your contest.</div>
   {% endfor %}
   </section>
 {% else %}
