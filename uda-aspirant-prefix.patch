@@ -1,0 +1,21 @@
+--- a/app.py
++++ b/app.py
+@@ -1469,6 +1469,8 @@
+             # Safe empty defaults keep the page usable. The save route performs
+             # a fresh authoritative lookup and blocks unverifiable geography.
+             pass
++    if candidate is None and self_service and candidate_logged_in() and candidate_session_party_code()=="UDA":
++        verified_member["membership_no"]="UDA"+candidate_session_national_id()
+     list_locked=candidate_list_is_final()
+     payment_state,payment_missing=candidate_nomination_payment_state(candidate,list_locked)
+     if payment_state=="ready" and (context.get("error") or context.get("upload_errors")):
+@@ -2708,7 +2710,8 @@
+     c.email=f.get("email",member.get("email","")).strip()[:160]
+     if c.email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",c.email):
+         return render_candidate_form_page(c,error="Enter a valid email address.")
+-    c.membership_no=member.get("membership_no","")
++    c.membership_no=("UDA"+national_id if normalized_party_code(c.party_code)=="UDA"
++                     else member.get("membership_no",""))
+     disability_answer=f.get("living_with_disability","").strip().lower()
+     if not disability_answer and not is_new:
+         disability_answer="yes" if c.living_with_disability else "no"
