@@ -8,9 +8,8 @@
 {% if self_service %}<div class="privacy-notice"><b>Private application:</b> You are viewing only your own aspirant information.</div>{% endif %}
 {% if list_locked %}<div class="central-lock central-lock-final"><h3>🔒 FINAL ASPIRANT LIST — EDITING LOCKED</h3><p>This application is available for viewing only. No changes can be saved unless a Level 2 administrator unlocks the aspirant list.</p></div>{% endif %}
 {% if self_service and candidate %}<div class="decision-notice decision-{{candidate.approval_status or 'not_submitted'}}"><b>Application status:</b> {% if candidate.approval_status=='approved' %}ACCEPTED{% elif candidate.approval_status=='rejected' %}REJECTED{% elif candidate.approval_status=='pending' %}PENDING APPROVAL{% else %}IN PROGRESS{% endif %}{% if candidate.approval_status == 'not_submitted' %} — your progress is saved. Add the remaining uploads when available.{% elif candidate.approval_status == 'pending' %} — your application is complete and awaiting administrator review. Email, biography, declarations and uploads remain editable during review.{% elif candidate.approval_status == 'approved' %} — your application is accepted for inclusion on the ballot. All fields are locked.{% else %} — your application is not included on the ballot.<br><b>Documents requiring correction:</b>{% if rejection_document_labels %}<ul class="candidate-rejection-list">{% for label in rejection_document_labels %}<li>{{label}}</li>{% endfor %}</ul><span>You may save available corrections progressively.</span>{% else %} Update the editable application details and save your progress.{% endif %}{% endif %}</div>{% endif %}
-{% if self_service and verified_member.geography_verified %}<div class="eligibility-notice"><b>Your verified voter area:</b> {{verified_member.county|replace('_',' ')|title}} · {{verified_member.constituency|replace('_',' ')|title}} · {{verified_member.ward|replace('_',' ')|title}}{% if verified_member.polling_station %}<br><b>Polling station:</b> {{verified_member.polling_station|replace('_',' ')|title}}{% endif %}<br><span>Governor, Deputy Governor, Senator and Woman Representative applications are restricted to this county; MNA to this constituency; and MCA to this ward.</span></div>{% elif self_service %}<div class="error">Your voter area could not be refreshed. Please log out and sign in again before editing an application tied to an electoral area.</div>{% endif %}
-{% if photo_saved %}<div class="success" role="status">Your new passport photo was saved.</div>{% endif %}
-{% if saved and not photo_saved %}<div class="success">Your application progress has been saved successfully. You may return later to add the remaining uploads.</div>{% endif %}
+{% if self_service and verified_member.geography_verified %}<div class="eligibility-notice"><b>Your verified voter area:</b> {{verified_member.county|replace('_',' ')|title}} · {{verified_member.constituency|replace('_',' ')|title}} · {{verified_member.ward|replace('_',' ')|title}}{% if verified_member.polling_station %}<br><b>Polling station:</b> {{verified_member.polling_station|replace('_',' ')|title}}{% endif %}<br><span>Governor, Deputy Governor, Senator and Woman Representative applications are restricted to this county; MNA to this constituency; and MCA to this ward. President and Deputy President are national.</span></div>{% elif self_service %}<div class="error">Your voter area could not be refreshed. Please log out and sign in again before editing an application tied to an electoral area.</div>{% endif %}
+{% if saved %}<div class="success">Your application progress has been saved successfully. You may return later to add the remaining uploads.</div>{% endif %}
 {% if error %}<div class=error role="alert">{{error}}</div>{% endif %}
 {% if saved_uploads %}<div class="success" role="status">{{ saved_uploads }} upload{{ '' if saved_uploads==1 else 's' }} saved. Previously saved files are still available.</div>{% endif %}
 {% if upload_errors %}<div class="error" role="alert"><strong>Check these items before your next save</strong><ul>{% for message in upload_errors %}<li>{{ message }}</li>{% endfor %}</ul></div>{% endif %}
@@ -63,13 +62,6 @@
   {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
 {% if candidate and candidate|attr(plwd_field) %}
 <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=plwd_field)}}">Saved PDF · View</a>
-{% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and plwd_field in rejected_document_keys)) %}
-<span class="saved-pdf-removal">
-  <input type="hidden" name="remove_saved_pdf" value="{{ plwd_field }}" disabled>
-  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
-  <small class="saved-pdf-remove-status" role="status"></small>
-</span>
-{% endif %}
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
 </div>
@@ -88,13 +80,6 @@
   {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
 {% if candidate and candidate|attr(resignation_field) %}
 <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=resignation_field)}}">Saved PDF · View</a>
-{% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and resignation_field in rejected_document_keys)) %}
-<span class="saved-pdf-removal">
-  <input type="hidden" name="remove_saved_pdf" value="{{ resignation_field }}" disabled>
-  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
-  <small class="saved-pdf-remove-status" role="status"></small>
-</span>
-{% endif %}
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
 </div>
@@ -113,13 +98,6 @@
   {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
 {% if candidate and candidate|attr(bankruptcy_field) %}
 <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=bankruptcy_field)}}">Saved PDF · View</a>
-{% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and bankruptcy_field in rejected_document_keys)) %}
-<span class="saved-pdf-removal">
-  <input type="hidden" name="remove_saved_pdf" value="{{ bankruptcy_field }}" disabled>
-  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
-  <small class="saved-pdf-remove-status" role="status"></small>
-</span>
-{% endif %}
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
 </div>
@@ -138,13 +116,6 @@
   {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
 {% if candidate and candidate|attr(appeal_field) %}
 <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=appeal_field)}}">Saved PDF · View</a>
-{% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and appeal_field in rejected_document_keys)) %}
-<span class="saved-pdf-removal">
-  <input type="hidden" name="remove_saved_pdf" value="{{ appeal_field }}" disabled>
-  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
-  <small class="saved-pdf-remove-status" role="status"></small>
-</span>
-{% endif %}
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
 </div>
@@ -163,13 +134,6 @@
   {% if candidate and candidate.approval_status=='approved' %}disabled{% endif %}>
 {% if candidate and candidate|attr(chapter_six_field) %}
 <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=chapter_six_field)}}">Saved PDF · View</a>
-{% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and chapter_six_field in rejected_document_keys)) %}
-<span class="saved-pdf-removal">
-  <input type="hidden" name="remove_saved_pdf" value="{{ chapter_six_field }}" disabled>
-  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
-  <small class="saved-pdf-remove-status" role="status"></small>
-</span>
-{% endif %}
 {% endif %}
 <small class="muted">Required only when the answer is YES. Maximum file size: 5 MB.</small>
 </div>
@@ -189,7 +153,32 @@
  <span>Aspirant match found</span>
  <strong id="runningMateName"></strong>
  <small id="runningMateCode"></small>
- <label for="confirm_running_mate"><input type="checkbox" id="confirm_running_mate" name="confirm_running_mate" value="yes" disabled> I confirm this is my running mate.</label>
+ <style>
+ #runningMateMatch .running-mate-confirmation {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  margin: .75rem 0 0;
+  padding: .625rem .75rem;
+  border: 1px solid #789584;
+  border-radius: .5rem;
+  background: #f0f7f2;
+  font-weight: 700;
+  cursor: pointer;
+ }
+ #runningMateMatch #confirm_running_mate {
+  appearance: auto;
+  flex: 0 0 1.5rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  padding: 0;
+ }
+ </style>
+ <label class="running-mate-confirmation" for="confirm_running_mate">
+  <input type="checkbox" id="confirm_running_mate" name="confirm_running_mate" value="yes" disabled>
+  <span>I confirm this is my running mate.</span>
+ </label>
 </div></div>
 {% if not self_service %}<div><label>Record Status</label><select name=status><option value=active {% if not candidate or candidate.status=="active" %}selected{% endif %}>Active</option><option value=inactive {% if candidate and candidate.status=="inactive" %}selected{% endif %}>Inactive</option></select></div>
 <div><label>Application Decision</label><select name=approval_status><option value=pending {% if not candidate or (candidate.approval_status or 'pending')=='pending' %}selected{% endif %}>Pending Review</option><option value=approved {% if candidate and candidate.approval_status=='approved' %}selected{% endif %}>Accepted — Include on Ballot</option><option value=rejected {% if candidate and candidate.approval_status=='rejected' %}selected{% endif %}>Rejected — Exclude from Ballot</option></select></div>
@@ -232,7 +221,7 @@
 {% if candidate and candidate.photo %}
 <div class="existing-photo-wrap">
   <span class="muted">Current saved photo:</span>
-  <img class="preview" src="{{ url_for('candidate_photo', candidate_id=candidate.id, v=candidate.application_date or '') }}" alt="Your saved passport photo">
+  <img class="preview" src="/candidate-photo/{{candidate.id}}" alt="Your saved passport photo">
 </div>
 {% endif %}
 {% if linked_deputy %}
@@ -258,8 +247,8 @@
 </div>
 <div class="candidate-pdf-documents">
   <h3>Application PDF Attachments</h3>
-  <p class="muted">Upload available clear PDF copies and save your progress. Each document must not exceed 5 MB. All applicable documents must be present before administrator review. To replace a saved PDF, choose the new file and save your progress.</p>
-  {% for field,label in pdf_documents if field != 'payment_receipts' or (candidate and candidate.payment_receipts) %}
+  <p class="muted">Upload available clear PDF copies and save your progress. Each document must not exceed 5 MB. All applicable documents must be present before administrator review.</p>
+  {% for field,label in pdf_documents %}
   <div class="candidate-document-field">
     <label for="{{field}}">
       {{label}}
@@ -270,34 +259,10 @@
       <a class="blank-application-download" href="{{url_for('static',filename='downloads/ODM_Blank_Code_of_Conduct.pdf')}}" download>Download blank Code of Conduct</a>
       {% endif %}
     </label>
-    {% if field != 'payment_receipts' %}<input type="file" id="{{field}}" name="{{field}}" accept="application/pdf,.pdf"
-      {% if existing_candidate and candidate.approval_status not in ['pending','not_submitted'] and field not in rejected_document_keys and not (field == 'id_copy' and candidate.approval_status == 'rejected' and not candidate.id_copy_validated) %}disabled{% endif %}>
-    {% endif %}
-    {% if field == 'id_copy' %}<small class="muted">Upload one PDF page showing the complete front and back of your Kenyan National ID. Colour and black-and-white scans are accepted. Make sure the ID number is readable.</small>{% endif %}
-    {% if field == 'id_copy' and self_service and not list_locked and (not candidate or candidate.approval_status in ['not_submitted', 'pending'] or (candidate.approval_status == 'rejected' and ('id_copy' in rejected_document_keys or not candidate.id_copy_validated))) %}
-    <div class="id-copy-check">
-      <button type="button" id="verifyIdCopy">Verify ID</button>
-      <div id="idCopyResult" role="status" aria-live="polite"></div>
-    </div>
-    {% endif %}
-    {% if field == 'id_copy' and candidate and candidate.id_copy %}
-      {% if candidate.id_copy_validated %}
-      <div class="lookup-status lookup-success">ID copy passed the one-page, front-and-back and ID number checks.</div>
-      {% elif candidate.approval_status != 'approved' %}
-      <div class="lookup-status lookup-error" role="status">This saved copy has no validation record. Upload a compliant replacement and save before the application can be accepted.</div>
-      {% else %}
-      <div class="muted">This copy was saved before validation was recorded.</div>
-      {% endif %}
-    {% endif %}
+    <input type="file" id="{{field}}" name="{{field}}" accept="application/pdf,.pdf"
+      {% if existing_candidate and candidate.approval_status not in ['pending','not_submitted'] and field not in rejected_document_keys %}disabled{% endif %}>
     {% if candidate and candidate|attr(field) %}
     <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=field)}}">Saved PDF · View</a>
-{% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and field in rejected_document_keys)) %}
-<span class="saved-pdf-removal">
-  <input type="hidden" name="remove_saved_pdf" value="{{ field }}" disabled>
-  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
-  <small class="saved-pdf-remove-status" role="status"></small>
-</span>
-{% endif %}
     {% endif %}
   </div>
   {% endfor %}
@@ -309,13 +274,6 @@
       {% if existing_candidate and candidate.approval_status not in ['pending','not_submitted'] and academic_field not in rejected_document_keys %}disabled{% endif %}>
     {% if candidate and candidate|attr(academic_field) %}
     <a class="document-view-link" target="_blank" rel="noopener" href="{{url_for('candidate_document',candidate_id=candidate.id,document_key=academic_field)}}">Saved PDF · View</a>
-{% if not list_locked and (candidate.approval_status in ['pending', 'not_submitted'] or (candidate.approval_status == 'rejected' and academic_field in rejected_document_keys)) %}
-<span class="saved-pdf-removal">
-  <input type="hidden" name="remove_saved_pdf" value="{{ academic_field }}" disabled>
-  <button type="button" class="upload-cancel-button saved-pdf-remove-button">Remove</button>
-  <small class="saved-pdf-remove-status" role="status"></small>
-</span>
-{% endif %}
     {% endif %}
   </div>
 </div>
@@ -335,29 +293,29 @@
   <p><strong>Payment receipt uploaded.</strong> The administrator will review it with your application.</p>
   {% elif nomination_payment_state == 'closed' %}
   <p>Payment is unavailable for the current application status.</p>
-  {% endif %}
-  {% if nomination_payment_options %}
+  {% elif nomination_payment_state == 'ready' %}
   <p id="nomination-payment-resave" hidden>Save your latest answers and documents to reopen the payment options.</p>
   <div id="nomination-payment-methods" hidden>
-    <h4>Choose a payment method</h4>
+    <h4>Payment methods</h4>
     {% for method, details, maximum_amount in nomination_payment_options %}
     <details{% if maximum_amount %} data-maximum-amount="{{ maximum_amount }}"{% endif %}>
-      <summary>{{ method }}</summary>
-      <dl>{% for label, value in details.items() %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
-      <label><input type="radio" name="nomination_payment_method" value="{{ method }}"> Use {{ method }}</label>
+      <summary>{{ method }}{% if not details %} <span class="muted">· Not configured</span>{% endif %}</summary>
+      {% if details %}
+      <dl>
+        {% for label, value in details.items() %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+      </dl>
+      {% else %}
+      <p>This method is unavailable until configured. Contact the nomination administrator for official payment instructions.</p>
+      {% endif %}
     </details>
     {% endfor %}
-    <div class="candidate-document-field" id="nomination-receipt-upload" hidden>
-      <label for="payment_receipts">Upload payment receipt after paying</label>
-      <input type="file" id="payment_receipts" name="payment_receipts" accept="application/pdf,.pdf" disabled>
-    </div>
+    {% if not list_locked and (not existing_candidate or candidate.approval_status in ['pending','not_submitted'] or 'payment_receipts' in rejected_document_keys) %}
+    <p>After paying the amount above, <a href="#payment_receipts">upload a copy of your payment receipt</a> and save your application.</p>
+    {% endif %}
   </div>
-  {% elif nomination_payment_state == 'ready' %}
-  <p>No payment methods are available for this application. Contact the nomination administrator for assistance.</p>
   {% endif %}
 </section>
 <style>
-  #nomination-receipt-upload[hidden]{display:none!important}
   #nomination-fee { grid-column: 1 / -1; margin: 1.15rem 0; padding: .9rem 1rem; border: 1px solid #c87300; border-left: 5px solid #c87300; border-radius: 8px; background: #fff6e9; color: #222; }
   #nomination-fee h3 { margin: 0 0 .4rem; font-size: 1.08rem; }
   #nomination-fee output { display: block; font-weight: 800; font-size: 1.25rem; }
@@ -383,11 +341,6 @@
 .deputy-status-accepted{background:#e1f4e7;color:#12542c}
 .deputy-status-pending{background:#fff0cc;color:#704000}
 .deputy-status-rejected{background:#fbe3e4;color:#831e24}
-.saved-pdf-removal{display:inline-flex!important;align-items:center;gap:5px;margin:5px 0 5px 12px;color:#8b1a19;cursor:pointer;font-size:.9rem}
-.saved-pdf-removal .saved-pdf-remove-button{margin:0}
-.id-copy-check{margin:8px 0}
-.id-copy-check [role=status]:empty{display:none}
-.id-copy-check [role=status]{margin-top:6px}
 </style>
 {% endif %}
 {% if not list_locked %}<div class="form-actions">
@@ -578,19 +531,6 @@ function nominationAge(rawDate, today){
 
 let nominationApplicationChanged=false;
 
-function updateReceiptUpload(){
-  const methods=document.getElementById('nomination-payment-methods');
-  const upload=document.getElementById('nomination-receipt-upload');
-  if(!methods || !upload)return;
-  const selected=methods.querySelector('input[name="nomination_payment_method"]:checked');
-  const enabled=Boolean(!methods.hidden && selected && !selected.closest('details').hidden);
-  upload.hidden=!enabled;
-  document.getElementById('payment_receipts').disabled=!enabled;
-}
-document.getElementById('nomination-payment-methods')?.addEventListener('change',event=>{
-  if(event.target.name==='nomination_payment_method')updateReceiptUpload();
-});
-
 function updateNominationFee(){
   const panel=document.getElementById('nomination-fee');
   if(!panel)return;
@@ -602,7 +542,6 @@ function updateNominationFee(){
   const disability=plwdAnswer.value;
   const paymentMethods=document.getElementById('nomination-payment-methods');
   if(paymentMethods)paymentMethods.hidden=true;
-  updateReceiptUpload();
   category.textContent='';
   if(!Number.isFinite(baseFee)){
     result.textContent='Select a position to see your fee.';
@@ -622,7 +561,6 @@ function updateNominationFee(){
       if(method.hidden)method.open=false;
     }
     paymentMethods.hidden=false;
-    updateReceiptUpload();
     category.textContent=[gender,age>=35?'35+':'18–34',disability==='yes'?'Disability declared':'No disability declared'].join(' · ');
   }
 }
@@ -630,7 +568,7 @@ function updateNominationFee(){
 const nominationPaymentResave=document.getElementById('nomination-payment-resave');
 if(nominationPaymentResave){
   candidateForm.addEventListener('change',event=>{
-    if(!event.target.name || ['payment_receipts','nomination_payment_method'].includes(event.target.name))return;
+    if(!event.target.name || event.target.name==='payment_receipts')return;
     nominationApplicationChanged=true;
     nominationPaymentResave.hidden=false;
     updateNominationFee();
@@ -713,10 +651,8 @@ if(!nationalId.readOnly)nationalId.addEventListener('input',()=>{
     lookupStatus.textContent='National ID changed. Verify membership again.';
   }
 });
-const savedMateId = {{ ((candidate.principal_aspirant_id or '') if candidate else '')|tojson }};
 candidateForm.addEventListener('submit',e=>{
- const savedMateUnchanged = Boolean(savedMateId) && mateId.value.trim().toUpperCase() === savedMateId.trim().toUpperCase();
- if (['deputy_governor','deputy_president'].includes(position.value) && !mateId.disabled && !savedMateUnchanged &&
+ if (['deputy_governor','deputy_president'].includes(position.value) && !mateId.disabled &&
      (mateCheck.disabled || !mateCheck.checked)) {
   e.preventDefault();
   mateMessage.textContent = 'Verify your running mate’s Aspirant ID and confirm the highlighted name before saving.';
@@ -793,7 +729,6 @@ document.querySelectorAll('#candidateForm input[type="file"]').forEach(input=>{
   removeButton.addEventListener('click',()=>{
     input.value='';
     removeButton.hidden=true;
-    if(input.id==='id_copy')input.dispatchEvent(new Event('change'));
     if(input.id==='photo_input'){
       const cropped=document.getElementById('cropped_photo');
       const cropWrap=document.getElementById('cropper_wrap');
@@ -805,46 +740,6 @@ document.querySelectorAll('#candidateForm input[type="file"]').forEach(input=>{
     updateApplicationProgress();
   });
 });
-const verifyIdCopy = document.getElementById('verifyIdCopy');
-if (verifyIdCopy) {
-  const idFile = document.getElementById('id_copy');
-  const result = document.getElementById('idCopyResult');
-  function showIdResult(message, tone='') {
-    result.textContent = message;
-    result.className = tone ? 'lookup-status lookup-' + tone : '';
-  }
-  idFile.addEventListener('change', () => showIdResult(''));
-  verifyIdCopy.addEventListener('click', async () => {
-    const file = idFile.files[0];
-    if (!file) {
-      showIdResult('Choose a PDF showing the front and back of your Kenyan National ID on one page.', 'error');
-      idFile.focus();
-      return;
-    }
-    const data = new FormData();
-    data.append('id_copy', file);
-    verifyIdCopy.disabled = true;
-    showIdResult('Checking your ID copy…');
-    try {
-      const response = await fetch({{ url_for('verify_candidate_id_copy')|tojson }}, {
-        method: 'POST', headers: {'X-Requested-With': 'XMLHttpRequest'}, body: data
-      });
-      const outcome = await response.json().catch(() => ({}));
-      if (idFile.files[0] !== file) return;
-      if (response.ok && outcome.ok) {
-        showIdResult('ID copy passed validation. Save Application Progress to attach it.', 'success');
-      } else {
-        showIdResult(outcome.error || (response.status === 413
-          ? 'The ID PDF must not exceed 5 MB.'
-          : 'We couldn’t check the ID copy. Please try again.'), 'error');
-      }
-    } catch {
-      if (idFile.files[0] === file) showIdResult('We couldn’t check the ID copy. Please try again.', 'error');
-    } finally {
-      verifyIdCopy.disabled = false;
-    }
-  });
-}
 const cropConfirmButton=document.getElementById('crop_confirm_btn');
 const cropCancelButton=document.getElementById('crop_cancel_btn');
 if(cropConfirmButton)cropConfirmButton.addEventListener('click',()=>setTimeout(updateApplicationProgress,0));
@@ -858,16 +753,5 @@ updateApplicationProgress();
 
 
 
-document.querySelectorAll('.saved-pdf-remove-button').forEach(button=>{
-  const control=button.closest('.saved-pdf-removal');
-  const removal=control.querySelector('input[name="remove_saved_pdf"]');
-  const status=control.querySelector('.saved-pdf-remove-status');
-  button.addEventListener('click',()=>{
-    const marked=removal.disabled;
-    removal.disabled=!marked;
-    button.textContent=marked ? 'Undo removal' : 'Remove';
-    status.textContent=marked ? 'Will be removed when you save.' : '';
-  });
-});
 </script>
 <script src="/static/photo_cropper.js?v=39"></script>
