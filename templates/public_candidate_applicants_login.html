@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aspirant Applicants — Aspirant Login</title><link rel="stylesheet" href="{{url_for('static',filename='style.css')}}"></head>
 <body><main class="public-gallery-login-shell">
  <section class="public-gallery-login-card">
-  {% if gallery_route_prefix %}<img class="public-applicant-banner" src="{{ url_for('public_candidate_applicant_banner',party_code='UDA') }}" alt="UDA nominations banner">{% else %}<img class="candidate-portal-banner" src="{{party_brand.header_url or url_for('static',filename='odm_orange_voting_banner.png')}}" alt="{{party_brand.abbreviation}} nominations banner">{% endif %}
+  {% if gallery_route_prefix or party_brand.code|default('') == 'UDA' %}<img class="uda-service-logo" src="{{ url_for('static', filename='uda-terminal-logo.webp') }}" alt="United Democratic Alliance" style="display:block;width:clamp(3.5rem,12vw,6rem);height:auto;max-width:100%;margin:0 auto 1rem;object-fit:contain">{% else %}<img class="candidate-portal-banner" src="{{party_brand.header_url or url_for('static',filename='odm_orange_voting_banner.png')}}" alt="{{party_brand.abbreviation}} nominations banner">{% endif %}
   <h1>Aspirant Login</h1>
   <p>Enter the National ID and phone number recorded in the voters register to view competitors in your contest.</p>
   {% if error %}<div class="error">{{error}}</div>{% endif %}
