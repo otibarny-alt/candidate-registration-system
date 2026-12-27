@@ -1,0 +1,9 @@
+--- a/app.py
++++ b/app.py
+@@ -2890,5 +2890,5 @@
+ 
+ def ballot_approval_statuses(party_code):
+-    return ("pending", "approved") if party_code == "UDA" else ("approved",)
++    return ("not_submitted", "pending", "approved") if party_code == "UDA" else ("approved",)
+ 
+ 
