@@ -1,4 +1,1 @@
-Run from the UDA candidate repository root:
-  git apply --check uda-aspirant-prefix.patch
-  git apply uda-aspirant-prefix.patch
-Commit app.py and redeploy uda-candidate-registration.
+Deploy this script as a file in the repository for uda-candidate-registration. Run it there in Render Shell with python transfer_uda_applicants.py for a read-only preview. Verify the two database hosts against Render, the applicant count against the dashboard and the eligible pending count. If correct, rerun with --apply and confirm when prompted. The script uses current candidate and UDA voter database environment settings. You supply the ODM voter database URL at a hidden prompt. Existing unmarked UDA records and missing/inactive ODM records are held for review. The two databases commit separately. If interrupted after UDA commits, rerun the preview and apply to complete ODM deactivation. Confirm both party voter lookups after the transfer. No staging or promotion is required.
