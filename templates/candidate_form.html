@@ -146,7 +146,7 @@
 </select></div>
 <div id="principalAspirantBox" hidden><label for="principal_aspirant_id">Running mate’s Aspirant ID</label>
 <input id="principal_aspirant_id" name="principal_aspirant_id" maxlength="80" value="{{ request.form.get('principal_aspirant_id', (candidate.principal_aspirant_id or '') if candidate else '') }}" {% if list_locked or (candidate and candidate.approval_status=='approved') %}disabled{% endif %}>
-<div>Use the Aspirant ID on your running mate’s application, for example ODM-CAND-000123.</div>
+<div>Use the Aspirant ID on your running mate’s application, for example {{ "UDA" if (candidate.party_code if candidate else session.get("candidate_party_code")) == "UDA" else "ODM" }}-CAND-000123.</div>
 <button type="button" id="verifyRunningMate" {% if list_locked or (candidate and candidate.approval_status=='approved') %}disabled{% endif %}>Verify Aspirant ID</button>
 <div id="runningMateMessage" role="status" aria-live="polite"></div>
 <div id="runningMateMatch" hidden>
