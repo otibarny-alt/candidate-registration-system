@@ -2888,6 +2888,10 @@ def api_internal_winner_candidates():
     }
 
 
+def ballot_approval_statuses(party_code):
+    return ("not_submitted", "pending", "approved") if party_code == "UDA" else ("approved",)
+
+
 @app.get("/api/candidates")
 def api_candidates():
     party_code=normalized_party_code(request.args.get("party_code") or active_candidate_party_code())
@@ -2896,8 +2900,9 @@ def api_candidates():
     county=request.args.get("county","")
     constituency=request.args.get("constituency","")
     ward=request.args.get("ward","")
-    rows=(Candidate.query.filter_by(status="active",approval_status="approved",party_code=party_code)
-          .filter(Candidate.photo.isnot(None),Candidate.photo_validated.is_(True)).all())
+    rows=(Candidate.query.filter_by(status="active",party_code=party_code)
+          .filter(Candidate.approval_status.in_(ballot_approval_statuses(party_code)),
+                          Candidate.photo.isnot(None), Candidate.photo_validated.is_(True)).all())
     mates=ballot_running_mates(rows)
     out=[]
     for c in rows:
@@ -2924,13 +2929,15 @@ def api_candidates_position(position):
     county=request.args.get("county","")
     constituency=request.args.get("constituency","")
     ward=request.args.get("ward","")
-    rows=(Candidate.query.filter_by(position=position,status="active",approval_status="approved",party_code=party_code)
-          .filter(Candidate.photo.isnot(None),Candidate.photo_validated.is_(True)).all())
+    rows=(Candidate.query.filter_by(position=position,status="active",party_code=party_code)
+          .filter(Candidate.approval_status.in_(ballot_approval_statuses(party_code)),
+                          Candidate.photo.isnot(None), Candidate.photo_validated.is_(True)).all())
     mates={}
     if position in DEPUTY_PRINCIPALS.values():
         deputy_position=next(key for key,value in DEPUTY_PRINCIPALS.items() if value==position)
-        deputies=(Candidate.query.filter_by(position=deputy_position,status="active",approval_status="approved",party_code=party_code)
-                  .filter(Candidate.photo.isnot(None),Candidate.photo_validated.is_(True)).all())
+        deputies=(Candidate.query.filter_by(position=deputy_position,status="active",party_code=party_code)
+                  .filter(Candidate.approval_status.in_(ballot_approval_statuses(party_code)),
+                          Candidate.photo.isnot(None), Candidate.photo_validated.is_(True)).all())
         mates=ballot_running_mates(rows+deputies)
     out=[]
     scope=position_scope(position)
