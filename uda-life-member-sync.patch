@@ -1,0 +1,59 @@
+--- a/app.py
++++ b/app.py
+@@ -126,4 +126,38 @@
+                 raise ValueError("The voter must be active in the master register and released from any election-official assignment.")
+         conn.commit()
++
++def sync_uda_applied_membership_types(candidate=None):
++    if not MASTER_REGISTER_DATABASE_URL:
++        return None
++    with psycopg.connect(MASTER_REGISTER_DATABASE_URL, connect_timeout=5,
++                         options="-c lock_timeout=5000 -c statement_timeout=15000") as conn:
++        if conn.info.dbname != "odm_voter_verification" or not conn.execute(
++            "SELECT to_regclass('public.uda_voter_serials') IS NOT NULL"
++        ).fetchone()[0]:
++            return None
++
++        statuses = ("not_submitted", "pending", "approved")
++        if candidate is None:
++            rows = Candidate.query.filter_by(party_code="UDA", status="active").filter(
++                Candidate.approval_status.in_(statuses)
++            ).with_entities(Candidate.national_id).all()
++            values = (row.national_id for row in rows)
++        elif candidate.party_code == "UDA" and candidate.status == "active" and candidate.approval_status in statuses:
++            values = (candidate.national_id,)
++        else:
++            return 0
++        ids = sorted({str(value).strip() for value in values
++                      if re.fullmatch(r"[0-9]{7,8}", str(value or "").strip())})
++        if not ids:
++            return 0
++        return conn.execute(
++            """UPDATE public.master_voters
++               SET membership_type='Life Member', updated_at=NOW()
++               WHERE active AND national_id=ANY(%s)
++                 AND membership_type IS DISTINCT FROM 'Election Official'
++                 AND membership_type IS DISTINCT FROM 'Life Member'""",
++            (ids,),
++        ).rowcount
++
+ 
+ def sync_approved_candidate_membership_types():
+@@ -355,5 +389,6 @@
+     db.session.commit()
+     try:
+-        sync_approved_candidate_membership_types()
++        if sync_uda_applied_membership_types() is None:
++            sync_approved_candidate_membership_types()
+     except Exception as exc:
+         app.logger.warning("Approved aspirant membership types could not be synchronized at startup: %s",exc)
+@@ -970,4 +1005,9 @@
+     c.application_date=datetime.now(timezone.utc).isoformat(timespec="seconds")
+     db.session.commit()
++    if c.party_code == "UDA":
++        try:
++            sync_uda_applied_membership_types(c)
++        except Exception:
++            app.logger.exception("Could not synchronize UDA aspirant life membership")
+     if errors:
+         return render_candidate_form_page(c,upload_errors=errors,saved_uploads=len(saved_uploads)),400
