@@ -2903,7 +2903,18 @@ def api_candidates():
     rows=(Candidate.query.filter_by(status="active",party_code=party_code)
           .filter(Candidate.approval_status.in_(ballot_approval_statuses(party_code)),
                           Candidate.photo.isnot(None), Candidate.photo_validated.is_(True)).all())
-    mates=ballot_running_mates(rows)
+    pairing_rows = rows
+    if party_code == "ODM":
+        linked_drafts = (
+            Candidate.query.filter_by(
+                party_code="ODM", position="deputy_governor", status="active",
+                approval_status="not_submitted",
+            )
+            .filter(Candidate.photo.isnot(None), Candidate.photo_validated.is_(True))
+            .all()
+        )
+        pairing_rows = rows + linked_drafts
+    mates = ballot_running_mates(pairing_rows)
     out=[]
     for c in rows:
         scope=position_scope(c.position)
@@ -2935,8 +2946,11 @@ def api_candidates_position(position):
     mates={}
     if position in DEPUTY_PRINCIPALS.values():
         deputy_position=next(key for key,value in DEPUTY_PRINCIPALS.items() if value==position)
+        deputy_statuses = ballot_approval_statuses(party_code)
+        if party_code == "ODM" and deputy_position == "deputy_governor":
+            deputy_statuses += ("not_submitted",)
         deputies=(Candidate.query.filter_by(position=deputy_position,status="active",party_code=party_code)
-                  .filter(Candidate.approval_status.in_(ballot_approval_statuses(party_code)),
+                  .filter(Candidate.approval_status.in_(deputy_statuses),
                           Candidate.photo.isnot(None), Candidate.photo_validated.is_(True)).all())
         mates=ballot_running_mates(rows+deputies)
     out=[]
